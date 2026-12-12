@@ -1,0 +1,17 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>コマアトリエ｜漫画エディター</title><style>__CSS__</style></head><body>
+<header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong><small>MANGA MOTION / COMIC EDITOR</small></div></div><div class="doc"><span>作品</span><input id="title" aria-label="作品名" maxlength="70"></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button class="main" id="export">PNGを書き出す ↗</button></nav></header>
+<main>
+<aside class="left"><div class="eyebrow">01 / MATERIALS</div><h1>素材箱</h1><p>押すとコマに追加。<br>ドラッグなら好きな場所に。</p>
+<button class="drop" id="add-image"><b>＋ 画像を取り込む</b><small>透過PNG・JPG・WebP</small></button>
+<div class="section-head"><h2>画像素材</h2><select id="filter" aria-label="素材を絞る"><option>すべて</option><option>背景</option><option>キャラ・小物</option></select></div><div id="assets" class="assets"></div>
+<div class="section-head"><h2>文字スタンプ</h2></div><div id="stamps" class="stamps"></div></aside>
+<section class="center"><div class="stage-top"><div><div class="eyebrow">02 / CANVAS</div><h2 id="panel-title">コマ 01</h2></div><div class="pill">正方形 <span>720 × 720</span></div></div>
+<div class="quick"><button id="speech">＋ セリフ</button><button id="effect">＋ 漫画文字</button><span>選んで動かすだけ</span></div>
+<div class="workspace"><div class="paper"><canvas id="canvas" width="720" height="720" aria-label="漫画コマのキャンバス"></canvas></div></div>
+<div class="timeline"><div id="panels"></div><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></section>
+<aside class="right"><div class="eyebrow">03 / EDIT</div><h1>編集</h1><div id="selection"></div><div class="section-head"><h2>レイヤー</h2><span class="muted">上が手前</span></div><div id="layers"></div><details class="agent"><summary>AIの修正案を適用 <span>▸</span></summary><p>AIが作った修正JSONを貼り付け。適用後も「戻す」で取り消せます。</p><button id="agent">修正案を貼る</button><button id="context">AIに渡す情報をコピー</button></details></aside>
+</main><footer><span id="status" role="status">準備完了</span><span>画像はPC内だけで処理・通信なし</span></footer>
+<input type="file" id="image-file" multiple accept="image/png,image/jpeg,image/webp" hidden><input type="file" id="project-file" accept=".json,application/json" hidden>
+<dialog id="agent-dialog"><form method="dialog"><h2>AIの修正案を適用</h2><p>対象と変更内容を確認してから適用します。</p><textarea id="patch" placeholder='{"ops":[{"op":"update","layerId":"…","set":{"x":360}}]}'></textarea><div id="patch-result" role="status"></div><div class="dialog-actions"><button value="cancel">閉じる</button><button type="button" id="patch-check">内容を確認</button><button type="button" class="main" id="patch-apply" disabled>適用する</button></div></form></dialog>
+<dialog id="context-dialog"><form method="dialog"><h2>AIに渡す情報</h2><p>この内容をコピーして、直したいことと一緒にAIへ渡してください。</p><textarea id="context-text" readonly></textarea><div class="dialog-actions"><button>閉じる</button></div></form></dialog>
+<script id="demo" type="application/json">__DEMO__</script><script>__JS__</script></body></html>
