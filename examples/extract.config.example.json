@@ -1,0 +1,6 @@
+{
+  "command": [
+    "python",
+    "C:/YourTools/your_layer_adapter.py"
+  ]
+}

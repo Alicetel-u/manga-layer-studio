@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "revision": 5,
+  "title": "夜ふかし / 1コマテスト",
+  "format": "square",
+  "fps": 24,
+  "matte": "#181321",
+  "bgm": {
+    "asset": "9b38dd87cbefde79f8064374.wav",
+    "at": 0,
+    "volume": 0.6
+  },
+  "panels": [
+    {
+      "id": "26ac939876b2",
+      "title": "夜ふかし、バレた？",
+      "canvas": [
+        720,
+        720
+      ],
+      "seconds": 3,
+      "mode": "auto",
+      "strength": 1.18,
+      "transition": "cut",
+      "transitionSeconds": 0.28,
+      "seed": 17,
+      "source": "f11a1180823087d4882d9717.png",
+      "layers": [
+        {
+          "id": "759557ea137a",
+          "asset": "78dd0e082a90f9d48cf269a5.png",
+          "name": "窓辺の背景",
+          "role": "background",
+          "x": 0,
+          "y": 0,
+          "scale": 1,
+          "rotation": 0,
+          "z": -100,
+          "depth": 0.08,
+          "opacity": 1,
+          "visible": true,
+          "overscan": true
+        },
+        {
+          "id": "7fe39a665956",
+          "asset": "58be54800f3178cfeb2222b9.png",
+          "name": "夜ふかしの子",
+          "role": "character",
+          "x": 218,
+          "y": 172,
+          "scale": 1,
+          "rotation": 0,
+          "z": 0,
+          "depth": 0.66,
+          "opacity": 1,
+          "visible": true,
+          "overscan": false
+        },
+        {
+          "id": "c3d1335e7c6e",
+          "asset": "a99ed35c1b32f4f7c1ee46f6.png",
+          "name": "ランタンと火の粉",
+          "role": "prop",
+          "x": 58,
+          "y": 281,
+          "scale": 1,
+          "rotation": -1.8,
+          "z": 15,
+          "depth": 0.85,
+          "opacity": 1,
+          "visible": true,
+          "overscan": false
+        },
+        {
+          "id": "1fe5310089c8",
+          "asset": "cb54036a49bda4cf13f7f785.png",
+          "name": "吹き出し",
+          "role": "bubble",
+          "x": 386,
+          "y": 57,
+          "scale": 1,
+          "rotation": 0,
+          "z": 100,
+          "depth": 0,
+          "opacity": 1,
+          "visible": true,
+          "overscan": false
+        }
+      ],
+      "sounds": [
+        {
+          "asset": "06f1fddfbecb2734dfe77ede.wav",
+          "at": 0.12,
+          "volume": 0.5
+        }
+      ],
+      "dialogue": [
+        {
+          "text": "夜ふかし、バレた？",
+          "speaker": "夜ふかしの子",
+          "at": 0.7,
+          "volume": 1,
+          "asset": null
+        }
+      ]
+    }
+  ]
+}

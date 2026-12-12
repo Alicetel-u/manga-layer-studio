@@ -1,0 +1,8 @@
+{
+  "command": [
+    "C:/Irodori/.venv/Scripts/python.exe",
+    "C:/Irodori/infer.py",
+    "--checkpoint",
+    "C:/Irodori/models/model.safetensors"
+  ]
+}

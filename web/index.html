@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manga Motion | 漫画動画スタジオ</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header class="top"><div class="brand"><span class="mark">▶</span><div><strong>Manga Motion</strong><small>漫画動画スタジオ / LOCAL</small></div></div><label class="project"><span>プロジェクト</span><input id="title" maxlength="120"></label><div class="tools"><button id="reload">再読込</button><button id="save">保存</button><button id="export" class="primary">MP4を書き出す</button></div></header>
+<main>
+<section class="timeline glass"><div class="section-head"><div><small>01 / SEQUENCE</small><h1>コマを並べる</h1></div><div class="row"><button id="moveLeft" title="選択コマを左へ">←</button><button id="moveRight" title="選択コマを右へ">→</button><button id="addPanel">＋ コマ画像</button><button id="addEmpty">＋ 空のコマ</button></div></div><div id="panels" class="panels"></div></section>
+<div class="workspace">
+<section class="viewer glass">
+<div class="section-head"><div><small>02 / PREVIEW</small><h2>プレビュー</h2></div><label>画角 <select id="format"><option value="square">1:1 / 720×720</option><option value="vertical">9:16 / 720×1280</option></select></label></div>
+<div class="stage"><canvas id="canvas" width="720" height="720"></canvas></div>
+<div class="transport"><button id="play">▶ 再生</button><input id="scrub" type="range" min="0" max="3" value="0" step=".001" aria-label="再生位置"><output id="clock">0.00 / 0.00</output></div>
+<div class="footline"><span id="status" role="status" aria-live="polite">読み込み中…</span><a id="download" hidden>MP4を保存 ↗</a></div>
+</section>
+<aside class="glass inspector">
+<div class="section-head"><div><small>03 / EDIT</small><h2>編集パネル</h2></div></div>
+<nav aria-label="編集タブ"><button data-tab="panel" aria-pressed="true">コマ</button><button data-tab="layers">レイヤー</button><button data-tab="audio">音</button></nav>
+<div id="inspector"></div>
+</aside></div>
+</main>
+<input id="panelFile" type="file" hidden accept="image/png,image/jpeg,image/webp">
+<input id="layerFile" type="file" hidden accept="image/png,image/jpeg,image/webp" multiple>
+<input id="bundleFiles" type="file" hidden accept=".png,.json" multiple>
+<input id="audioFile" type="file" hidden accept=".wav,.mp3,.m4a,.aac,.ogg,.flac,.opus">
+</body></html>
