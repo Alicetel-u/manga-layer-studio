@@ -1669,24 +1669,184 @@ function makeVoiceEditor(r,index,n){
  choice.onchange=()=>{voiceCheckpoint(()=>{r.speaker=choice.value;r.reviewSpeaker=!rowVoice(r);r.confirmed=false;r.audio=undefined});refresh()};
  refresh();return card;
 }
+let voiceView='panel',voiceReviewSelected=new Set();
+const voiceReviewItems=()=>doc.panels.flatMap((p,i)=>voiceRows(p).map((r,j)=>({p,r,i,j})));
+const voiceReviewWritable=r=>r.role==='speech'&&!r.confirmed;
+const voiceReviewTextOK=r=>Boolean(r.text.trim()&&!/［判読不能］|\[判読不能\]/.test(r.text));
+const voiceReviewTextIssue=r=>r.reviewText||!voiceReviewTextOK(r);
+const voiceReviewSpeakerIssue=r=>r.reviewSpeaker||!rowVoice(r);
+const voiceReviewReady=r=>voiceReviewWritable(r)&&!voiceReviewTextIssue(r)&&!voiceReviewSpeakerIssue(r);
+const voiceReviewNeeds=r=>voiceReviewWritable(r)&&!voiceReviewReady(r);
+
+function voiceViewSet(mode,seed=false){
+ stopBoardVoices();voicePinMode=false;voiceCastHide();
+ voiceView=mode;const review=mode==='review';
+ $('#voice-single-view').hidden=review;
+ $('#voice-review').hidden=!review;
+ $('#voice-review-confirm').hidden=!review;
+ $('#voice-view-panel').setAttribute('aria-pressed',String(!review));
+ $('#voice-view-review').setAttribute('aria-pressed',String(review));
+ if(review&&seed&&!voiceBusy){
+  const absent=doc.panels.filter(p=>p.voiceLines===undefined).map(p=>({p,rows:voiceExtractRows(p)})).filter(x=>x.rows.length);
+  if(absent.length)voiceCheckpoint(()=>{for(const {p,rows} of absent)p.voiceLines=rows});
+ }
+}
+function voiceReviewStats(){
+ const items=voiceReviewItems(),ready=items.filter(x=>voiceReviewReady(x.r)).length;
+ const issues=items.filter(x=>voiceReviewNeeds(x.r)).length,done=items.filter(x=>voiceUsable(x.r)).length;
+ const editable=items.filter(x=>voiceReviewWritable(x.r));
+ const picked=editable.filter(x=>voiceReviewSelected.has(x.r)).length;
+ const cast=voiceCast().some(v=>v.name===$('#voice-review-cast').value);
+ const assign=$('#voice-review-assign'),confirm=$('#voice-review-confirm');
+ const blanks=editable.filter(x=>!x.r.speaker).length;
+ assign.textContent=picked?'選んだ '+picked+' 行に割り当て':'空欄 '+blanks+' 行に割り当て';
+ assign.disabled=voiceBusy||!cast||!(picked||blanks);
+ confirm.textContent='確定できる '+ready+' 行を一括確定';
+ confirm.disabled=voiceBusy||!ready;
+ $('#voice-review-count').textContent=items.length+' 行 ／ 要確認 '+issues+' ／ 音声あり '+done;
+}
+function reviewVoiceOptions(selected='',uncertain=false){
+ const select=mk('select');select.add(new Option(selected&&uncertain?'話者を確認：'+selected:'話者を選ぶ',''));
+ for(const {name} of voiceCast())select.add(new Option(name,name));
+ select.value=selected&&!uncertain&&voiceCast().some(x=>x.name===selected)?selected:'';
+ return select;
+}
+function voiceReviewOpenRow(i,r){
+ if(voiceBusy)return;
+ voicePanel=i;selectedVoice=r.id;voiceViewSet('panel');voiceRender();
+ $('#voice-editor textarea')?.focus({preventScroll:true});
+}
+function voiceReviewBadge(r){
+ if(r.role==='skip')return ['読み上げなし','muted'];
+ if(voiceUsable(r))return ['音声あり','ok'];
+ if(r.confirmed)return rowVoice(r)?['確定済み','ok']:['話者を再確認','warn'];
+ const texts=[];
+ if(voiceReviewTextIssue(r))texts.push('文字を確認');
+ if(voiceReviewSpeakerIssue(r))texts.push(r.speaker?'話者を確認':'話者が空欄');
+ return texts.length?[texts.join('・'),'warn']:['確定できます','ready'];
+}
+function voiceReviewRow({r,i,j}){
+ const label='コマ '+String(i+1).padStart(2,'0')+'・'+(j+1)+'行目';
+ const row=mk('li',null,'voice-review-row');
+ const id=mk('div',null,'voice-review-location'),pick=mk('input');
+ pick.type='checkbox';pick.checked=voiceReviewSelected.has(r);
+ pick.disabled=voiceBusy||!voiceReviewWritable(r);
+ pick.setAttribute('aria-label',label+'を選択');
+ pick.onchange=()=>{if(pick.checked)voiceReviewSelected.add(r);else voiceReviewSelected.delete(r);voiceReviewStats()};
+ const jump=btn('コマ '+String(i+1).padStart(2,'0'),()=>voiceReviewOpenRow(i,r),'voice-review-jump');
+ jump.setAttribute('aria-label',label+'の絵と個別編集を開く');jump.disabled=voiceBusy;
+ id.append(pick,jump);
+ const script=mk('div',null,'voice-review-script'),field=mk('textarea');
+ field.rows=2;field.maxLength=300;field.value=r.text;field.placeholder='セリフを入力';
+ field.setAttribute('aria-label',label+'のセリフ');field.readOnly=voiceBusy||!voiceReviewWritable(r);
+ const approve=btn('文字を確認済みにする',()=>{
+  if(voiceBusy||!voiceReviewWritable(r)||!voiceReviewTextOK(r))return;
+  voiceCheckpoint(()=>{r.reviewText=false;r.audio=undefined});update();voiceReviewStats();
+ },'voice-review-text-ok');
+ script.append(field,approve);
+ const speaker=reviewVoiceOptions(r.speaker,voiceReviewSpeakerIssue(r)),badge=mk('span',null,'voice-review-badge');
+ speaker.setAttribute('aria-label',label+'の話者');speaker.disabled=voiceBusy||!voiceReviewWritable(r);
+ const voice=mk('div',null,'voice-review-speaker');
+ if(voiceReviewWritable(r))voice.append(speaker);
+ else voice.append(mk('span',r.speaker||'—','voice-review-locked'));
+ voice.append(badge);
+ function update(){
+  const [text,kind]=voiceReviewBadge(r);badge.textContent=text;badge.dataset.state=kind;
+  approve.hidden=!voiceReviewWritable(r)||!r.reviewText||!voiceReviewTextOK(r);
+  approve.disabled=voiceBusy;
+ }
+ field.onchange=()=>{
+  if(voiceBusy||!voiceReviewWritable(r)||field.value===r.text)return;
+  voiceCheckpoint(()=>{r.text=field.value;r.audio=undefined;r.reviewText=!voiceReviewTextOK(r)});
+  update();voiceReviewStats();
+ };
+ speaker.onchange=()=>{
+  const value=speaker.value;
+  if(voiceBusy||!voiceReviewWritable(r)||value===r.speaker&&!r.reviewSpeaker)return;
+  voiceCheckpoint(()=>{r.speaker=value;r.reviewSpeaker=!rowVoice(r);r.audio=undefined});
+  update();voiceReviewStats();
+ };
+ update();row.append(id,script,voice);return row;
+}
+function renderVoiceReview(){
+ const items=voiceReviewItems(),live=new Set(items.filter(x=>voiceReviewWritable(x.r)).map(x=>x.r));
+ for(const r of voiceReviewSelected)if(!live.has(r))voiceReviewSelected.delete(r);
+ const filter=$('#voice-review-filter').value,prev=$('#voice-review-cast').value;
+ const picker=$('#voice-review-cast');
+ picker.replaceChildren(new Option('話者を選ぶ',''),...voiceCast().map(x=>new Option(x.name,x.name)));
+ picker.value=voiceCast().some(x=>x.name===prev)?prev:'';
+ picker.disabled=voiceBusy;
+ $('#voice-review-register').hidden=voiceCast().length>0;$('#voice-review-register').disabled=voiceBusy;
+ const shown=items.filter(x=>filter==='pending'?voiceReviewWritable(x.r):filter==='issues'?voiceReviewNeeds(x.r):true);
+ const list=$('#voice-review-list');
+ const top=list.scrollTop;
+ list.replaceChildren(...shown.map(voiceReviewRow));
+ list.scrollTop=top;
+ const empty=$('#voice-review-empty');
+ empty.hidden=shown.length!==0;
+ empty.textContent=items.length?'この表示に当てはまる行はありません。':'セリフがありません。「コマ別」に戻って、台本JSONを読み込むかセリフを追加してください。';
+ voiceReviewStats();
+}
+function setupVoiceReview(){
+ $('#voice-view-panel').onclick=()=>{voiceViewSet('panel');voiceRender()};
+ $('#voice-view-review').onclick=()=>{voiceViewSet('review',true);voiceRender()};
+ $('#voice-review-filter').onchange=()=>{voiceReviewSelected.clear();renderVoiceReview()};
+ $('#voice-review-register').onclick=()=>{if(!voiceBusy){voiceViewSet('panel');voiceRender();voiceCastShow()}};
+ $('#voice-review-cast').onchange=voiceReviewStats;
+ $('#voice-review-assign').onclick=()=>{
+  if(voiceBusy)return;
+  const name=$('#voice-review-cast').value;
+  if(!voiceCast().some(v=>v.name===name))return;
+  const eligible=voiceReviewItems().filter(x=>voiceReviewWritable(x.r));
+  const checked=eligible.filter(x=>voiceReviewSelected.has(x.r));
+  const target=checked.length?checked:eligible.filter(x=>!x.r.speaker);
+  const affected=target.filter(({r})=>r.speaker!==name||r.reviewSpeaker);
+  if(!affected.length)return;
+  voiceCheckpoint(()=>{for(const {r} of affected){r.speaker=name;r.reviewSpeaker=false;r.audio=undefined}});
+  voiceReviewSelected.clear();
+  renderVoiceReview();voiceSay(affected.length+' 行に「'+name+'」を割り当てました。');
+ };
+ $('#voice-review-confirm').onclick=()=>{
+  if(voiceBusy)return;
+  const ready=voiceReviewItems().filter(x=>voiceReviewReady(x.r));
+  if(!ready.length)return;
+  voiceCheckpoint(()=>{for(const {r} of ready)r.confirmed=true});
+  renderVoiceReview();voiceUpdateSummary();
+  const pending=voiceReviewItems().filter(x=>voiceReviewNeeds(x.r)).length;
+  voiceSay(ready.length+' 行を確定しました。'+(pending?' 要確認の '+pending+' 行は未確定です。':''));
+ };
+ $('#voice-review-jobs').onclick=voiceExportJobs;
+}
+
 function voiceUpdateSummary(){
  const p=vp(),s=voiceSchedule(p),rows=voiceRows(p),count=rows.filter(r=>r.role==='speech').length;
  $('#voice-duration').textContent='コマの尺 '+voiceDuration(p).toFixed(1)+' 秒';
  $('#voice-play').disabled=!s.list.length;
  $('#voice-progress').textContent=count?s.list.length+' / '+count+' 件の音声あり':'';
  const tally=voiceJobs().length,generate=$('#voice-generate');
- generate.hidden=!bridgeReady||tally<2;generate.disabled=voiceBusy||!tally;
+ generate.hidden=!bridgeReady||tally<(voiceView==='review'?1:2);generate.disabled=voiceBusy||!tally;
+ const jobs=$('#voice-review-jobs');
+ jobs.hidden=voiceView!=='review'||bridgeReady||!tally;jobs.disabled=voiceBusy;
+ if(voiceView==='review'){
+  $('#voice-progress').textContent=tally?tally+' 行が生成待ち':'';
+  return;
+ }
  const r=vr(),step=!r||!r.text.trim()||r.reviewText?0:!r.speaker||r.reviewSpeaker||!rowVoice(r)?1:2;
  [...document.querySelectorAll('#voice-steps span')].forEach((e,i)=>{if(i===step)e.setAttribute('aria-current','step');else e.removeAttribute('aria-current')});
 }
-function voiceExtract(p){
+function voiceExtractRows(p){
  const existing=voiceRows(p);
  const add=p.layers.filter(l=>l.visible&&(l.kind==='speech'||(l.kind==='image'&&/吹き出し|speech|bubble/i.test(l.name)))&&!existing.some(r=>r.layerId===l.id))
   .sort((a,b)=>Math.abs(a.y-b.y)>70?a.y-b.y:b.x-a.x).slice(0,Math.max(0,100-existing.length));
- if(add.length)voiceCheckpoint(()=>{(p.voiceLines||=[]).push(...add.map(l=>({...voiceBlank(),layerId:l.id,text:l.kind==='speech'?l.text:'',speaker:l.kind==='speech'?l.speaker.slice(0,40):'',reviewText:l.kind!=='speech'||!l.text.trim()})))});
+ return add.map(l=>({...voiceBlank(),layerId:l.id,text:l.kind==='speech'?l.text:'',speaker:l.kind==='speech'?l.speaker.slice(0,40):'',reviewText:l.kind!=='speech'||!l.text.trim()}));
+}
+function voiceExtract(p){
+ const add=voiceExtractRows(p);
+ if(add.length)voiceCheckpoint(()=>{(p.voiceLines||=[]).push(...add)});
  return add.length;
 }
 function voiceRender(){
+ if(voiceView==='review'){renderVoiceReview();voiceUpdateSummary();return}
  const p=vp(),rows=voiceRows(p);
  if(!rows.some(r=>r.id===selectedVoice))selectedVoice=rows[0]?.id||'';
  const empty=mk('div',null,'voice-empty');
@@ -1810,11 +1970,18 @@ async function voiceGenerate(items){
   voiceBusy=false;voiceRender();voiceSay(done+'行生成'+(errors.length?'・'+errors.length+'行失敗：'+errors[0]:''));
  }
 }
+function voiceExportJobs(){
+ const jobs=voiceJobs();
+ if(!jobs.length){voiceSay('まだ音声を付けていない確定済みの行がありません');return}
+ voiceJSON(doc.title+'_イロドリ生成指示',{format:'komaatelier-voice-jobs',version:1,jobs});
+ voiceSay(jobs.length+'行の生成指示を保存しました');
+}
 function voiceSetup(){
+ setupVoiceReview();
  const dlg=$('#voice-dialog'),open=$('#voice-open');open.prepend(uiIcon('voice'));
  open.onclick=()=>{
   motionReset();voicePanel=doc.active;selectedVoice='';voicePinMode=false;voiceSay('');
-  voiceCastHide();if(vp().voiceLines===undefined)voiceExtract(vp());aiVoiceScope();dlg.showModal();voiceRender();const p=vp();
+  voiceReviewSelected.clear();voiceViewSet('panel');if(vp().voiceLines===undefined)voiceExtract(vp());aiVoiceScope();dlg.showModal();voiceRender();const p=vp();
   Promise.allSettled(p.layers.filter(l=>l.kind==='image').map(l=>getImage(doc.assets[l.asset])?.decode())).then(()=>{if(dlg.open&&vp()===p)voiceMarkView()});
  };
  $('#voice-close').onclick=()=>dlg.close();
@@ -1847,7 +2014,7 @@ function voiceSetup(){
   e.target.reset();voiceCastHide();voiceRender();voiceSay(name+'の声を登録しました');$('#voice-primary')?.focus({preventScroll:true});
  };
  $('#voice-json-out').onclick=voiceExportDraft;
- $('#voice-jobs').onclick=()=>{const jobs=voiceJobs();if(!jobs.length){voiceSay('まだ音声を付けていない確定済みの行がありません');return}voiceJSON(doc.title+'_イロドリ生成指示',{format:'komaatelier-voice-jobs',version:1,jobs});voiceSay(jobs.length+'行の生成指示を保存しました')};
+ $('#voice-jobs').onclick=voiceExportJobs;
 
  $('#voice-json-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>2e6)throw Error('台本JSONは2MBまでです');voiceReadDraft(JSON.parse(await f.text()))}catch(err){voiceSay(err.message)}};
  $('#voice-wav-file').onchange=async e=>{

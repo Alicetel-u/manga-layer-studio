@@ -55,8 +55,8 @@
  <div class="camera-footer"><button type="button" id="camera-cancel">キャンセル</button><button type="button" id="camera-apply" class="main">このコマに適用</button></div>
 </dialog>
 <dialog id="voice-dialog" aria-labelledby="voice-title">
- <div class="voice-header"><div><h2 id="voice-title">音声編集</h2><div id="voice-steps" aria-label="音声編集の流れ"><span>1 セリフ</span><i>›</i><span>2 話者</span><i>›</i><span>3 音声</span></div></div><button id="voice-close" type="button">編集に戻る</button></div>
- <div id="voice-panels" aria-label="音声を編集するコマ"></div>
+ <div class="voice-header"><div><h2 id="voice-title">音声編集</h2><div id="voice-steps" aria-label="音声編集の流れ"><span>1 セリフ</span><i>›</i><span>2 話者</span><i>›</i><span>3 音声</span></div></div><div class="voice-view-actions"><div class="voice-view-switch" aria-label="音声編集の表示"><button type="button" id="voice-view-panel" aria-pressed="true">コマ別</button><button type="button" id="voice-view-review" aria-pressed="false">全コマ確認</button></div><button id="voice-close" type="button">編集に戻る</button></div></div>
+ <div id="voice-single-view"><div id="voice-panels" aria-label="音声を編集するコマ"></div>
  <div class="voice-grid">
   <section class="voice-art" aria-label="漫画プレビュー">
    <div class="voice-picture"><canvas id="voice-picture" width="720" height="720" aria-label="元の漫画コマ"></canvas><div id="voice-markers"></div></div>
@@ -93,7 +93,15 @@
    <input type="file" id="voice-wav-file" accept=".wav,audio/wav,audio/x-wav,audio/wave" hidden>
   </section>
  </div>
- <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
+ </div>
+ <section id="voice-review" aria-labelledby="voice-review-title" hidden>
+  <div class="voice-review-header"><div><h3 id="voice-review-title">セリフと話者</h3><span id="voice-review-count" class="muted"></span></div>
+   <label>表示 <select id="voice-review-filter"><option value="all">すべて</option><option value="issues">要確認だけ</option><option value="pending">未確定だけ</option></select></label></div>
+  <div class="voice-review-bulk"><label>まとめて話者を選ぶ <select id="voice-review-cast" aria-label="まとめて割り当てる話者"></select></label><button type="button" id="voice-review-assign" disabled>空欄に割り当て</button><button type="button" id="voice-review-register">話者を登録</button></div>
+  <p class="voice-review-empty muted" id="voice-review-empty" hidden></p>
+  <ul id="voice-review-list" aria-label="コマ順のセリフ一覧"></ul>
+ </section>
+ <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-review-confirm" hidden>一括確定</button><button type="button" id="voice-review-jobs" hidden>生成指示を書き出す</button><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
 </dialog>
 <dialog id="split-dialog" aria-labelledby="split-title">
  <h2 id="split-title">分解PNGを戻す</h2>
