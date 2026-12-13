@@ -25,6 +25,7 @@ assets["original-bubble"] = dict(id="original-bubble", name="元画像の吹き�
 layers.append(dict(id="layer-speaker", kind="image", name=assets["original-bubble"]["name"], asset="original-bubble", x=386+w/2, y=57+h/2, w=w, h=h, angle=0, opacity=1, visible=True, depth="画面固定"))
 doc = dict(version=1, title="夜ふかし、バレた？", assets=assets, panels=[dict(layers=layers)], active=0)
 template = (root / "index.src").read_text(encoding="utf-8")
+template = template.replace("__REACTION__", (root / "noe-reaction.json").read_text(encoding="utf-8").replace("<", "\\u003c"))
 template = template.replace("__DEMO__", json.dumps(doc, ensure_ascii=False).replace("<", "\\u003c"))
 template = template.replace("__JS__", (root / "app.js").read_text(encoding="utf-8")).replace("__CSS__", (root / "style.css").read_text(encoding="utf-8"))
 (root / "index.html").write_text(template, encoding="utf-8")

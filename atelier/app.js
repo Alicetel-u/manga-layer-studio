@@ -42,12 +42,91 @@ function rotateGrip(l){
  const inside=([x,y])=>x>12&&x<708&&y>12&&y<708;
  return inside(pt(top))?top:inside(pt(bottom))?bottom:top;
 }
-function paint(g,overlay,set=layers(),paper=true){
+// Built-in transparent reactions. Document stores only the ordinary poster and preset id;
+// time-indexed sprite frames are bundled with the app and never depend on a video seek.
+const kaReactionData=JSON.parse(document.getElementById('noe-reaction-data').textContent);
+const kaReactionCache=new Map();
+const kaReactionSpec=k=>Object.hasOwn(kaReactionData,k)?kaReactionData[k]:null;
+function kaReactionStart(p,k,voice) {
+ if(k==='point')return .10;
+ const last=(voice||voiceSchedule(p)).list.at(-1);
+ return last?last.at+last.r.audio.seconds+.10:.35;
+}
+function kaReactionEnd(p){
+ const kinds=p.layers.filter(l=>l.visible&&kaReactionSpec(l.noeReaction)).map(l=>l.noeReaction);
+ if(!kinds.length)return 0; const voice=kinds.includes('shock')?voiceSchedule(p):null;
+ return Math.ceil(100*Math.max(...kinds.map(k=>kaReactionStart(p,k,voice)+kaReactionSpec(k).length))-1e-7)/100;
+}
+function kaReactionImage(k) {
+ const v=kaReactionSpec(k);if(!v)return;
+ if(!kaReactionCache.has(k)){
+  const image=new Image(); image.decoding='async';image.src=v.src;
+  const ready=image.decode();
+  ready.catch(()=>{});
+  kaReactionCache.set(k,{image,ready});
+ }
+ return kaReactionCache.get(k);
+}
+async function kaReactionPrepare(p){
+ const kinds=new Set(p.layers.filter(l=>l.visible&&kaReactionSpec(l.noeReaction)).map(l=>l.noeReaction));
+ for(const k of kinds)await kaReactionImage(k).ready;
+}
+function kaReactionDraw(g,l,cfg){
+ const k=l.noeReaction,v=kaReactionSpec(k);
+ if(!v||cfg.cameraOnly)return;
+ const t=cfg.t-kaReactionStart(cfg.p,k,cfg.voice);
+ if(t<0||t>=v.length)return;
+ const im=kaReactionImage(k).image;
+ if(!im.complete||!im.naturalWidth)return;
+ const n=Math.min(v.count-1,Math.floor((t+1e-8)*v.fps));
+ g.globalAlpha*=Math.min(1,t/.065,(v.length-t)/.095);
+ g.drawImage(im,(n%v.across)*v.step,Math.floor(n/v.across)*v.step,v.step,v.step,-l.w/2,-l.h/2,l.w,l.h);
+}
+function kaReactionPaintContext(p,t,cameraOnly){
+ return p.layers.some(l=>l.visible&&kaReactionSpec(l.noeReaction))?{p,t,cameraOnly,voice:p.layers.some(l=>l.visible&&l.noeReaction==='shock')?voiceSchedule(p):null}:null;
+}
+function kaReactionPlace(k){
+ const v=kaReactionSpec(k);if(!v||recording)return;
+ const was=layers().find(l=>l.noeReaction===k);
+ motionReset(false);
+ if(was){
+  if(!was.visible)change(()=>{was.visible=true;selected=was.id},v.name+'を表示');
+  else{selected=was.id;sync();status('このコマの「'+v.name+'」を選択しました')}
+  return;
+ }
+ if(layers().length>=180||(Object.keys(doc.assets).length>=200&&!Object.hasOwn(doc.assets,v.asset))){status('素材またはレイヤーが上限に達しています');return}
+ change(()=>{
+  // Prefer the existing built-in id. This never mutates any other panel.
+  doc.assets[v.asset]??={id:v.asset,src:v.poster,name:'のえ「'+v.name+'」',role:'object',w:v.step,h:v.step};
+  const a=doc.assets[v.asset];
+  const l={id:uid(),kind:'image',asset:a.id,name:'のえ「'+v.name+'」',noeReaction:k,
+   x:v.x,y:v.y,w:v.size,h:v.size,angle:0,depth:'画面固定',opacity:1,visible:true,motion:'none',layout:'manual'};
+  rememberAssets([a.id]);layers().push(l);selected=l.id;
+ },v.name+'をこのコマに追加しました');
+}
+function kaReactionSync(){
+ const host=document.getElementById('noe-reaction-shelf');
+ if(!host)return;
+ const p=page();const list=voiceSchedule(p).list;
+ for(const button of host.querySelectorAll('[data-reaction]')){
+  const k=button.dataset.reaction,v=kaReactionSpec(k),layer=p.layers.find(l=>l.noeReaction===k);
+  const poster=button.querySelector('img');if(!poster.getAttribute('src'))poster.src=v.poster;
+  button.setAttribute('aria-pressed',String(!!layer?.visible));
+  button.onclick=()=>kaReactionPlace(k);
+  button.querySelector('.reaction-timing').textContent=k==='shock'?(list.length?'セリフのあと':'音声なしは 0.35 秒後'):'コマの冒頭';
+  button.querySelector('.reaction-state').textContent=layer?.visible?'✓':'+';
+  button.title=layer?.visible?'配置済み。クリックで選択':'このコマに配置';
+ }
+ kaReactionPrepare(p).catch(()=>{});
+}
+
+function paint(g,overlay,set=layers(),paper=true,kaCtx=null){
  g.clearRect(0,0,g.canvas.width,g.canvas.height);if(paper){g.fillStyle='#fff8ed';g.fillRect(0,0,g.canvas.width,g.canvas.height)}
  for(const l of set){
   if(!l.visible)continue;
   g.save();g.translate(l.x,l.y);g.rotate(l.angle*Math.PI/180);g.globalAlpha=l.opacity;
-  if(l.kind==='image'){const im=getImage(doc.assets[l.asset]);if(im?.complete&&im.naturalWidth)g.drawImage(im,-l.w/2,-l.h/2,l.w,l.h)}
+  if(l.noeReaction&&kaCtx){kaReactionDraw(g,l,kaCtx)}
+  else if(l.kind==='image'){const im=getImage(doc.assets[l.asset]);if(im?.complete&&im.naturalWidth)g.drawImage(im,-l.w/2,-l.h/2,l.w,l.h)}
   else {
    const lines=(l.text||'').split('\n').slice(0,10), f=effectiveFont(g,l,lines);
    g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
@@ -154,7 +233,7 @@ function drawAssets(){
  $('#assets-all').setAttribute('aria-pressed',String(assetScope==='all'));
  const current=panelAssets(page()), seen=new Set();
  const filter=$('#filter').value;
- const accepts=a=>filter==='すべて'||(filter==='背景'?a.role==='background':a.role!=='background');
+ const accepts=a=>!Object.values(kaReactionData).some(r=>r.asset===a.id)&&(filter==='すべて'||(filter==='背景'?a.role==='background':a.role!=='background'));
  const card=a=>{
   let b=btn(null,()=>addAsset(a.id),'asset');b.draggable=true;
   b.ondragstart=e=>e.dataTransfer.setData('application/x-komaatelier',a.id);
@@ -247,7 +326,7 @@ function sync(){
  $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;
  ensureMaterialHomes();panelStrip();
  drawLayers();
- drawAssets();editor();refreshMotionUI();draw();
+ drawAssets();editor();refreshMotionUI();kaReactionSync();draw();
 }
 function readURL(f){return new Promise((res,rej)=>{let r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
 function size(src){return new Promise((res,rej)=>{let im=new Image();im.onload=()=>res([im.naturalWidth,im.naturalHeight]);im.onerror=rej;im.src=src})}
@@ -324,6 +403,7 @@ editor=function(){
 const assetOK=a=>a&&typeof a.name==='string'&&Number.isFinite(a.w)&&a.w>0&&a.w<=7000&&Number.isFinite(a.h)&&a.h>0&&a.h<=7000&&typeof a.src==='string'&&/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=\s]+$/i.test(a.src);
 const numeric={x:[-360,1080],y:[-360,1080],w:[20,1440],h:[20,1440],angle:[-360,360],opacity:[0,1]};
 function okayLayer(l,assets,ids){
+ if(l?.noeReaction!==undefined&&(l?.kind!=='image'||!kaReactionSpec(l.noeReaction)||l.asset!==kaReactionSpec(l.noeReaction).asset))throw Error('リアクション素材の指定が不正です');
  if(!l||typeof l.id!=='string'||ids.has(l.id)||!['image','speech','effect'].includes(l.kind)||typeof l.name!=='string'||typeof l.visible!=='boolean'||!['背景','中景','前景','画面固定'].includes(l.depth))throw Error('レイヤー形式が不正です');
  ids.add(l.id);
  for(const [k,[a,b]] of Object.entries(numeric))if(!Number.isFinite(l[k])||l[k]<a||l[k]>b)throw Error('範囲外: '+k);
@@ -432,7 +512,7 @@ let playing=false, preview=false, previewT=0, startAt=0, raf=0, recording=false,
 const norm=(n,defaultValue)=>Number.isFinite(n)?n:defaultValue;
 const duration=(p=page())=>voiceDuration(p);
 const ease=x=>{let t=clamp(x,0,1);return t*t*(3-2*t)};
-function fixedLayer(l){return l.kind!=='image'||l.depth==='画面固定'||/吹き出し|漫画文字/.test(l.name)}
+function fixedLayer(l){return !!l.noeReaction||l.kind!=='image'||l.depth==='画面固定'||/吹き出し|漫画文字/.test(l.name)}
 function backdrop(l){return !fixedLayer(l)&&(l.depth==='背景'||doc.assets[l.asset]?.role==='background')}
 function motionActors(p){return p.layers.filter(l=>l.visible&&!fixedLayer(l)&&!backdrop(l))}
 function layerZ(l,actors){
@@ -451,6 +531,7 @@ function autoCamera(p){
 }
 const resolvedCamera=p=>(CAM[p.camera]&&p.camera!=='auto'?p.camera:autoCamera(p));
 function layerPreset(p,l){
+ if(l.noeReaction)return 'none';
  if(l.motion&&Object.hasOwn(OBJ,l.motion)&&l.motion!=='auto')return l.motion;
  if(fixedLayer(l)||backdrop(l))return 'none';
  const words=p.layers.some(x=>x.visible&&((x.kind==='effect'&&/[!！]|ドン|ゴゴ/.test(x.text))||(x.kind==='image'&&/吹き出し/.test(x.name))));
@@ -485,7 +566,7 @@ function animateLayer(p,l,base,u,z=1,cameraOnly=false){
  return moved;
 }
 function motionLayers(p,t,cameraOnly=false){
- const u=clamp(t/duration(p),0,1), e=ease((u-.05)/.85), mode=resolvedCamera(p);
+ const u=clamp(t/kaBaseVoiceDuration(p),0,1), e=ease((u-.05)/.85), mode=resolvedCamera(p);
  const actors=motionActors(p), focus=actors.find(l=>l.id===p.focusId)||actors.at(-1);
  const gx=norm(p.focusX,focus?clamp(focus.x,165,555):360),gy=focus?clamp(focus.y-focus.h*.20,145,495):360;
  let cx=0,cy=0,cz=0;const s=clamp(norm(p.camStrength,100)/100,.25,1.6);
@@ -522,7 +603,7 @@ function motionLayers(p,t,cameraOnly=false){
  }
  return posed;
 }
-function drawMotion(g,t,p=page(),cameraOnly=false){paint(g,false,motionLayers(p,t,cameraOnly),true)}
+function drawMotion(g,t,p=page(),cameraOnly=false){paint(g,false,motionLayers(p,Math.min(t,kaBaseVoiceDuration(p)),cameraOnly),true,kaReactionPaintContext(p,t,cameraOnly))}
 function refreshMotionUI(){
  const p=page(), camLabel=(p.camera??'auto')==='auto'?'おまかせ：'+CAM[resolvedCamera(p)]:CAM[resolvedCamera(p)];
  if($('#camera-summary').textContent!==camLabel)$('#camera-summary').textContent=camLabel;
@@ -578,6 +659,7 @@ async function exportMotion(){
   if(ac)await ac.resume();
   const buffers=ac?await Promise.all(voices.map(x=>voiceDecode(x.r.audio.src,ac))):[];
   await Promise.all(p.layers.filter(l=>l.kind==='image'&&l.visible).map(l=>getImage(doc.assets[l.asset])?.decode()));
+  await kaReactionPrepare(p);
   let frameAssets=doc.assets;
   drawMotion(g,0,p);stream=canvas.captureStream(30);
   if(ac){destination=ac.createMediaStreamDestination();for(const track of destination.stream.getAudioTracks())stream.addTrack(track);}
@@ -750,7 +832,8 @@ function voiceSchedule(p){
  }
  return {list,needed:list.length?cursor-.18+.4:0};
 }
-const voiceDuration=p=>Math.max(clamp(norm(p.seconds,3),1,30),Math.ceil(voiceSchedule(p).needed*100-1e-7)/100);
+const kaBaseVoiceDuration=p=>Math.max(clamp(norm(p.seconds,3),1,30),Math.ceil(voiceSchedule(p).needed*100-1e-7)/100);
+const voiceDuration=p=>Math.max(kaBaseVoiceDuration(p),kaReactionEnd(p));
 function voiceAudioContext(){
  const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error('このブラウザーでは音声を再生できません');
  voiceCtx||=new C();return voiceCtx;
