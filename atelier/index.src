@@ -17,7 +17,7 @@
 </section>
 
 <div class="section-head"><h2>文字スタンプ</h2></div><div id="stamps" class="stamps"></div></aside>
-<section class="center"><div class="panel-strip" id="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button type="button" id="split-open" aria-haspopup="dialog">分解PNGを戻す</button><button type="button" id="import-panels" title="複数の画像をファイル名の順に1枚ずつコマにします">画像からコマ追加</button><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div><span class="strip-drop-hint">画像をここにドロップすると1枚ずつコマに</span></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
+<section class="center"><div class="panel-strip" id="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button type="button" id="split-request-open" aria-haspopup="dialog">分解依頼を作る</button><button type="button" id="split-open" aria-haspopup="dialog">分解PNGを戻す</button><button type="button" id="import-panels" title="複数の画像をファイル名の順に1枚ずつコマにします">画像からコマ追加</button><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div><span class="strip-drop-hint">画像をここにドロップすると1枚ずつコマに</span></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
 
 <div class="workspace"><div class="paper"><canvas id="canvas" width="720" height="720" aria-label="漫画コマのキャンバス"></canvas></div></div>
 <div class="motionbar player" aria-label="プレビューの再生">
@@ -130,6 +130,19 @@
   <div class="voice-batch-actions"><button type="button" id="voice-ai-batch-folder">フォルダーにまとめて保存</button><button type="button" id="voice-ai-batch-copy">依頼文をコピー</button></div>
   <div id="voice-ai-batch-files" aria-label="個別にダウンロード"></div>
   <textarea id="voice-ai-batch-prompt" aria-label="セリフ読み取りの依頼文" readonly hidden></textarea>
+ </section>
+</dialog>
+<dialog id="split-request-dialog" aria-labelledby="split-request-title">
+ <div class="voice-batch-top"><div><h2 id="split-request-title">Nano Banana 分解依頼</h2><p class="muted">元画像と依頼文を用意します。分解やアップロードは、この画面では行いません。</p></div><button type="button" id="split-request-close">閉じる</button></div>
+ <div class="voice-batch-select"><button type="button" id="split-request-default">本文だけ</button><button type="button" id="split-request-all">すべて選ぶ</button><span id="split-request-count"></span></div>
+ <div id="split-request-panels" aria-label="分解するコマを選ぶ"></div>
+ <div class="voice-batch-actions"><button type="button" id="split-request-build" class="main">元画像と依頼文を用意</button><span id="split-request-status" role="status"></span></div>
+ <section id="split-request-ready" aria-label="用意した分解依頼" hidden>
+  <div class="voice-batch-actions"><button type="button" id="split-request-folder">フォルダーにまとめて保存</button><button type="button" id="split-request-copy">依頼文をコピー</button></div>
+  <div id="split-request-files" aria-label="個別保存"></div>
+  <textarea id="split-request-prompt" aria-label="レイヤー分解の依頼文" readonly hidden></textarea>
+  <p class="muted">分解が済んだら、結果のPNGと配置JSONだけを戻します。</p>
+  <button type="button" id="split-request-import">分解PNGを戻す</button>
  </section>
 </dialog>
 <dialog id="split-dialog" aria-labelledby="split-title">

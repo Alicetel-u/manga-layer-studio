@@ -484,8 +484,10 @@ function parseSplitManifest(raw,active){
   });
   if(layers.filter(l=>l.role==='background').length!==1)throw Error('コマ '+entry.panel+' に背景PNGを1枚指定してください');
   const panel=doc.panels[entry.panel-1];
-  if(entry.source!==undefined&&!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&doc.assets[l.asset]?.name.normalize('NFC')===entry.source.normalize('NFC')))throw Error('コマ '+entry.panel+' の元絵が source と一致しません');
-  return {number:entry.panel,panel,size:canvas[0],source:entry.source,layers};
+  if(entry.panelId!==undefined&&(typeof entry.panelId!=='string'||entry.panelId!==panel.panelId))throw Error('コマ '+entry.panel+' が依頼時と違います。作品とコマ順をご確認ください');
+  if(entry.sourceAsset!==undefined&&(!splitBasename(entry.sourceAsset)||!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&!l.noeReaction&&l.asset===entry.sourceAsset)))throw Error('コマ '+entry.panel+' の元絵IDが依頼時と違います');
+  if(entry.source!==undefined&&!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&(entry.sourceAsset===undefined||l.asset===entry.sourceAsset)&&doc.assets[l.asset]?.name.normalize('NFC')===entry.source.normalize('NFC')))throw Error('コマ '+entry.panel+' の元絵が source と一致しません');
+  return {number:entry.panel,panel,size:canvas[0],source:entry.source,sourceAsset:entry.sourceAsset,layers};
  });
 }
 async function splitReadPng(file){
@@ -532,13 +534,13 @@ function newSplitLayer(info,a,size){
 }
 function splitOriginalLayers(info){
  const original=info.panel.layers.filter(l=>!l.kaExtracted),art=original.filter(l=>l.kind==='image'&&!l.noeReaction&&l.visible);
- const candidates=info.source?art.filter(l=>doc.assets[l.asset]?.name.normalize('NFC')===info.source.normalize('NFC')):
+ const candidates=info.sourceAsset?art.filter(l=>l.asset===info.sourceAsset):info.source?art.filter(l=>doc.assets[l.asset]?.name.normalize('NFC')===info.source.normalize('NFC')):
   art.filter(l=>l.layout==='original'&&l.depth==='画面固定'&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01&&Math.max(l.w,l.h)>=719.99);
  if(candidates.length>1)throw Error('コマ '+info.number+'：元絵の候補が複数あります。残す画像を非表示にしてから取り込んでください');
  let flat=candidates[0];
  const replaceOld=info.panel.layers.some(l=>l.kaExtracted);
- if(!info.source&&!replaceOld&&!flat&&art.length===1)flat=art[0];
- if(!info.source&&!replaceOld&&!flat&&art.length>1)throw Error('コマ '+info.number+'：元絵を特定できません。配置JSONの source に元絵のファイル名を指定してください');
+ if(!info.source&&!info.sourceAsset&&!replaceOld&&!flat&&art.length===1)flat=art[0];
+ if(!info.source&&!info.sourceAsset&&!replaceOld&&!flat&&art.length>1)throw Error('コマ '+info.number+'：元絵を特定できません。配置JSONの source に元絵のファイル名を指定してください');
  return original.map(l=>l===flat?{...l,visible:false}:l);
 }
 async function stageSplit(files){
@@ -614,6 +616,178 @@ function setupSplitImport(){
   motionReset(false);change(()=>{Object.assign(doc,{assets:draft.assets,panels:draft.panels,active:draft.active});selected=null},infos.length+'コマに分解PNGを配置しました');
   dialog.close();
  };
+}
+
+const splitReqDialog=()=>$('#split-request-dialog');
+let splitReqPicked=new Set(),splitReqInputs=new Map(),splitReqBusy='',splitReqPack=null;
+const splitReqSay=text=>$('#split-request-status').textContent=text;
+function splitReqSources(p){
+ // A prior import deliberately keeps the flat original hidden; do not use the assembled preview.
+ const arts=p.layers.filter(l=>l.kind==='image'&&!l.kaExtracted&&!l.noeReaction&&doc.assets[l.asset]&&splitBasename(doc.assets[l.asset].name));
+ const flat=arts.filter(l=>l.layout==='original'&&l.depth==='画面固定'&&Math.max(l.w,l.h)>=719.99&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01);
+ return [...new Map([...flat,...arts].map(l=>[l.asset,doc.assets[l.asset]])).values()];
+}
+const splitReqSelected=()=>doc.panels.flatMap((p,i)=>{
+ const source=splitReqSources(p).find(a=>a.id===splitReqInputs.get(p.panelId));
+ return source&&splitReqPicked.has(p.panelId)?[{p,i,source}]:[];
+});
+function splitReqReset(all=false){
+ splitReqPicked=new Set(doc.panels.filter(p=>splitReqSources(p).length&&(all||aiBatchPanelInfo(p).reason!=='サムネ候補')).map(p=>p.panelId));
+}
+function splitReqRelease(){
+ splitReqPack=null;$('#split-request-ready').hidden=true;$('#split-request-files').replaceChildren();
+ const t=$('#split-request-prompt');t.hidden=true;t.value='';
+}
+function splitReqRefresh(){
+ const busy=Boolean(splitReqBusy),n=splitReqSelected().length;
+ const pending=doc.panels.filter(p=>splitReqPicked.has(p.panelId)).length-n;
+ $('#split-request-count').textContent=n+' / '+doc.panels.length+'コマを用意'+(pending?'・元画像を選ぶ '+pending+'件':'');
+ $('#split-request-build').disabled=busy||!n||Boolean(pending);
+ $('#split-request-folder').hidden=typeof globalThis.showDirectoryPicker!=='function';
+ for(const id of ['split-request-default','split-request-all','split-request-folder','split-request-copy','split-request-close','split-request-import'])$('#'+id).disabled=busy;
+ for(const node of $('#split-request-panels').querySelectorAll('input,select'))node.disabled=busy||node.dataset.noSource==='true';
+ for(const button of $('#split-request-files').querySelectorAll('button'))button.disabled=busy;
+}
+function splitReqRender(){
+ $('#split-request-panels').replaceChildren(...doc.panels.map((p,i)=>{
+  const sources=splitReqSources(p),row=mk('div',null,'split-request-panel');
+  const check=mk('input'),label=mk('label',null,'split-request-check');
+  check.type='checkbox';check.checked=splitReqPicked.has(p.panelId);check.dataset.noSource=String(!sources.length);
+  const name=aiNames(i),f=aiBatchPanelInfo(p);
+  check.setAttribute('aria-label',name+'を分解する');
+  const thumb=mk('img');thumb.alt='';thumb.width=thumb.height=42;
+  const drawSource=()=>{
+   const source=sources.find(a=>a.id===splitReqInputs.get(p.panelId));
+   if(source)thumb.src=source.src;else thumb.removeAttribute('src');
+  };
+  drawSource();
+  const title=mk('span',null,'voice-batch-panel-label');
+  title.append(mk('strong',name),mk('small',!sources.length?'元画像なし':f.reason==='サムネ候補'?'サムネ':sources.length===1?sources[0].name:'元画像を選択'));
+  label.append(check,thumb,title);row.append(label);
+  check.onchange=()=>{if(check.checked)splitReqPicked.add(p.panelId);else splitReqPicked.delete(p.panelId);splitReqRelease();splitReqSay('');splitReqRefresh()};
+  if(sources.length>1){
+   const select=mk('select');select.setAttribute('aria-label',name+'の元画像');
+   select.add(new Option('選んでください',''));
+   for(const a of sources)select.add(new Option(a.name,a.id));
+   select.value=splitReqInputs.get(p.panelId)??'';
+   select.onchange=()=>{
+    if(select.value){splitReqInputs.set(p.panelId,select.value);splitReqPicked.add(p.panelId);check.checked=true}
+    else splitReqInputs.delete(p.panelId);
+    drawSource();splitReqRelease();splitReqSay('');splitReqRefresh();
+   };
+   row.append(select);
+  }
+  return row;
+ }));
+ splitReqRefresh();
+}
+async function splitReqImage(source){
+ const im=getImage(source);await im.decode();
+ const w=im.naturalWidth,h=im.naturalHeight;
+ if(w===h&&w>=20&&w<=4096&&/^data:image\/png;base64,/i.test(source.src)){
+  const r=await fetch(source.src);return {blob:await r.blob(),size:w,same:true};
+ }
+ const c=mk('canvas');c.width=c.height=720;const g=c.getContext('2d');
+ g.fillStyle='#fff8ed';g.fillRect(0,0,720,720);
+ const factor=720/Math.max(w,h),dw=w*factor,dh=h*factor;
+ g.drawImage(im,(720-dw)/2,(720-dh)/2,dw,dh);
+ const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+ if(!blob)throw Error('元画像をPNGにできませんでした');
+ return {blob,size:720,same:false};
+}
+function splitReqPrompt(records){
+ const fields=records.map(r=>({panel:r.i+1,panelId:r.p.panelId,source:r.source.name,sourceAsset:r.source.id,canvas:[r.size,r.size],layers:[]}));
+ const table=records.map(r=>r.name+' → コマ '+(r.i+1)+'（'+r.size+'×'+r.size+'）').join('\n');
+ return [
+  '【漫画のコマをレイヤー分解する依頼】',
+  '番号付き元絵を1枚ずつ処理する。画像の作り直しや清書ではなく、元絵を同じ構図のまま動かせるように分ける。複数コマを1枚にまとめない。',
+  '',
+  '■ 対象と入力画像',
+  table,'',
+  '■ Google Flowでの作業',
+  'Nano Bananaの画像編集・分解で、背景、キャラ（必要なら1人ずつ）、前景の小物を個別に抽出する。背景は、抽出した要素に隠れていた部分だけ補って、穴のない不透明PNGを1枚にする。',
+  '吹き出し・セリフ・漫画文字は元絵から文字ごと取り出す。入力文字を生成し直さない。誤字修正、別フォント化、文字の追加、塗り直しは禁止。必要なら元絵からのマスク切り抜きで対応する。',
+  '背景以外は透過PNG（実際のアルファ付き）。白地・市松模様を背景に焼き込まない。文字の上端・下端やフチも切らない。色、サイズ、ポーズ、元の重なり順を維持する。同じパーツを背景に残さない。',
+  '各コマのPNGは「p01_bg.png」「p01_char_01.png」「p01_prop_01.png」「p01_bubble_01.png」「p01_effect_01.png」のようにコマ番号ごとの一意なファイル名にする。存在しない要素は作らない。',
+  '',
+  '■ コマアトリエに戻すための配置JSON（Flowから自動で出る連携データではない）',
+  '結果PNGを確認した人またはエージェントが、下の対応表を基に各 layers を埋め、配置.jsonを1つ作る。panel、panelId、source、sourceAsset、canvasは書き換えない。sourceには出力用の番号付きファイル名ではなく、下の元ファイル名を使う。',
+  '各レイヤーは { "file":"p01_bg.png", "role":"background", "name":"背景", "x":0, "y":0 } の形式。role は background / character / prop / bubble / effect / other。背景は必ず1枚。吹き出しと漫画文字は bubble / effect にする。重なりの順番は必要に応じて z（奥から小→大）で指定。',
+  '背景は元のコマ全体、x=0, y=0。透明レイヤーも元絵と同じキャンバスに元位置のまま出せるなら x=0, y=0。切り抜きで余白を詰めた場合は、元キャンバス上の左上座標 x, y をピクセルで記入。位置が分からなければ推測せず、元絵との重ね合わせで確認する。',
+  '別で用意した出力先に完成PNGと配置.jsonを集め、「分解PNGを戻す」でそのファイルだけ選ぶ。元絵は確認できるよう非表示で残る。',
+  '',
+  '▼配置.jsonの下書き。空の layers は完成PNGに合わせて置き換える。',
+  JSON.stringify({version:1,panels:fields},null,2)
+ ].join('\n');
+}
+async function splitReqBuild(){
+ const selected=splitReqSelected(),origin=doc;
+ if(!selected.length||selected.length!==splitReqPicked.size||splitReqBusy||!splitReqDialog().open)return;
+ splitReqRelease();splitReqBusy='build';splitReqRefresh();
+ try{
+  const records=[];
+  for(const target of selected){
+   splitReqSay('元画像を用意中… '+(records.length+1)+' / '+selected.length);
+   const im=await splitReqImage(target.source);
+   if(origin!==doc||doc.panels[target.i]!==target.p||!splitReqDialog().open)throw Error('作品が変わったため中止しました');
+   records.push({...target,...im,name:'コマ'+String(target.i+1).padStart(2,'0')+'_元絵.png'});
+  }
+  const prompt=splitReqPrompt(records),notes={name:'分解依頼.txt',blob:new Blob([prompt],{type:'text/plain;charset=utf-8'})};
+  splitReqPack={records,notes,prompt,title:aiBatchSafeName(doc.title)};
+  $('#split-request-files').append(...records.map(v=>btn(v.name,()=>download(v.name,v.blob))),btn('分解依頼.txt',()=>download(notes.name,notes.blob)));
+  $('#split-request-ready').hidden=false;
+  const converted=records.filter(r=>!r.same).length;
+  splitReqSay(records.length+'枚と分解依頼.txtを用意しました。'+(converted?' うち'+converted+'枚は元絵を描き直さず、720×720のPNGに整えました。':' 元のPNGはそのままです。'));
+ }catch(e){splitReqSay(e.message||'分解依頼を用意できませんでした')}
+ finally{splitReqBusy='';splitReqRefresh()}
+}
+async function splitReqFolder(){
+ const pack=splitReqPack;if(!pack||splitReqBusy||typeof globalThis.showDirectoryPicker!=='function')return;
+ splitReqBusy='save';splitReqRefresh();let saved=0;
+ try{
+  const root=await showDirectoryPicker({mode:'readwrite'});
+  const name='NanoBanana分解_'+pack.title+'_'+uid().slice(0,8);
+  const folder=await root.getDirectoryHandle(name,{create:true});
+  const files=[...pack.records,pack.notes];
+  for(const f of files){
+   splitReqSay('保存中… '+(saved+1)+' / '+files.length);
+   try{await folder.getFileHandle(f.name);throw Error('同じ名前のファイルは上書きしません')}
+   catch(e){if(e.name!=='NotFoundError')throw e}
+   const handle=await folder.getFileHandle(f.name,{create:true});
+   const stream=await handle.createWritable();
+   try{await stream.write(f.blob);await stream.close();saved++}
+   catch(e){try{await stream.abort()}catch{}throw e}
+  }
+  splitReqSay('「'+name+'」に元画像と分解依頼.txtを保存しました。');
+ }catch(e){splitReqSay(e.name==='AbortError'&&!saved?'保存先を選ばなかったので、保存していません。':'まとめて保存できませんでした。'+(saved?saved+'件は保存済み。':'')+'個別に保存できます。')}
+ finally{splitReqBusy='';splitReqRefresh()}
+}
+function setupSplitRequest(){
+ const d=splitReqDialog();
+ $('#split-request-open').onclick=()=>{
+  if(recording||importingPanels||importingMaterials||splitBusy)return;
+  motionReset();splitReqRelease();splitReqSay('');splitReqInputs=new Map();
+  for(const p of doc.panels){
+   const sources=splitReqSources(p),flat=p.layers.filter(l=>l.kind==='image'&&!l.noeReaction&&!l.kaExtracted&&l.layout==='original'&&l.depth==='画面固定'&&Math.max(l.w,l.h)>=719.99&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01);
+   if(sources.length===1)splitReqInputs.set(p.panelId,sources[0].id);
+   else if(flat.length===1&&sources.some(a=>a.id===flat[0].asset))splitReqInputs.set(p.panelId,flat[0].asset);
+  }
+  splitReqReset();splitReqRender();d.showModal();
+ };
+ for(const [id,all] of [['split-request-default',false],['split-request-all',true]])$('#'+id).onclick=()=>{
+  splitReqReset(all);splitReqRelease();splitReqSay('');splitReqRender();
+ };
+ $('#split-request-build').onclick=splitReqBuild;
+ $('#split-request-folder').onclick=splitReqFolder;
+ $('#split-request-copy').onclick=async()=>{
+  if(!splitReqPack||splitReqBusy)return;
+  try{await navigator.clipboard.writeText(splitReqPack.prompt);splitReqSay('分解依頼文をコピーしました。')}
+  catch{const t=$('#split-request-prompt');t.value=splitReqPack.prompt;t.hidden=false;t.focus();t.select();splitReqSay('選択した分解依頼文をコピーしてください。')}
+ };
+ $('#split-request-import').onclick=()=>{d.close();$('#split-open').click()};
+ $('#split-request-close').onclick=()=>d.close();
+ d.addEventListener('cancel',e=>{if(splitReqBusy)e.preventDefault()});
+ d.addEventListener('close',splitReqRelease);
 }
 
 function favorite(){
@@ -2822,4 +2996,4 @@ function setupAutosave(){
  }catch{autosaveError()}
 }
 
-validate(doc);setupPanelImport();setupSplitImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();setupAutosave();
+validate(doc);setupPanelImport();setupSplitImport();setupSplitRequest();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();setupAutosave();

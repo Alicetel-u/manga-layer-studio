@@ -427,6 +427,19 @@ textarea{overscroll-behavior:contain}
 #movie-crop-detail button{margin:6px 4px 0 0}
 #movie-crop-pin{background:#403253;color:#f4e6ff}
 .crop-check-layer{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sub);margin-top:8px}
+
+#split-request-dialog{width:min(690px,calc(100% - 24px));border-radius:16px;background:#23232c;color:var(--txt)}
+#split-request-dialog h2{margin:0 0 5px}
+#split-request-dialog .voice-batch-top p{margin:0 0 8px}
+#split-request-count{font-size:12px;color:var(--sub)}
+#split-request-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;margin:8px 0;max-height:min(38dvh,275px);overflow:auto}
+.split-request-panel{display:grid;gap:4px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;min-width:0;background:#2a2935}
+.split-request-check{display:grid;grid-template-columns:auto 42px minmax(0,1fr);gap:7px;align-items:center}
+.split-request-check img{width:42px;height:42px;border-radius:5px;object-fit:contain;background:#1b1a22}
+.split-request-panel select{max-width:100%;min-width:0}
+#split-request-files{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px;max-height:min(22dvh,155px);overflow:auto}
+#split-request-prompt{width:100%;min-height:100px;margin-top:8px}
+#split-request-status{font-size:12px;color:var(--sub)}
 </style></head><body>
 <header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong></div></div><div class="doc"><span>作品</span><div class="doc-title-line"><input id="title" aria-label="作品名" maxlength="70"><small id="autosave-state" aria-live="polite">自動保存を確認中…</small></div></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button type="button" id="voice-open" aria-haspopup="dialog">音声編集</button><button id="export">PNGを書き出す</button><button type="button" class="main" id="export-motion" aria-haspopup="dialog">動画を書き出す</button></nav></header>
 <section id="autosave-resume" aria-labelledby="autosave-resume-title" hidden>
@@ -446,7 +459,7 @@ textarea{overscroll-behavior:contain}
 </section>
 
 <div class="section-head"><h2>文字スタンプ</h2></div><div id="stamps" class="stamps"></div></aside>
-<section class="center"><div class="panel-strip" id="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button type="button" id="split-open" aria-haspopup="dialog">分解PNGを戻す</button><button type="button" id="import-panels" title="複数の画像をファイル名の順に1枚ずつコマにします">画像からコマ追加</button><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div><span class="strip-drop-hint">画像をここにドロップすると1枚ずつコマに</span></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
+<section class="center"><div class="panel-strip" id="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button type="button" id="split-request-open" aria-haspopup="dialog">分解依頼を作る</button><button type="button" id="split-open" aria-haspopup="dialog">分解PNGを戻す</button><button type="button" id="import-panels" title="複数の画像をファイル名の順に1枚ずつコマにします">画像からコマ追加</button><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div><span class="strip-drop-hint">画像をここにドロップすると1枚ずつコマに</span></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
 
 <div class="workspace"><div class="paper"><canvas id="canvas" width="720" height="720" aria-label="漫画コマのキャンバス"></canvas></div></div>
 <div class="motionbar player" aria-label="プレビューの再生">
@@ -559,6 +572,19 @@ textarea{overscroll-behavior:contain}
   <div class="voice-batch-actions"><button type="button" id="voice-ai-batch-folder">フォルダーにまとめて保存</button><button type="button" id="voice-ai-batch-copy">依頼文をコピー</button></div>
   <div id="voice-ai-batch-files" aria-label="個別にダウンロード"></div>
   <textarea id="voice-ai-batch-prompt" aria-label="セリフ読み取りの依頼文" readonly hidden></textarea>
+ </section>
+</dialog>
+<dialog id="split-request-dialog" aria-labelledby="split-request-title">
+ <div class="voice-batch-top"><div><h2 id="split-request-title">Nano Banana 分解依頼</h2><p class="muted">元画像と依頼文を用意します。分解やアップロードは、この画面では行いません。</p></div><button type="button" id="split-request-close">閉じる</button></div>
+ <div class="voice-batch-select"><button type="button" id="split-request-default">本文だけ</button><button type="button" id="split-request-all">すべて選ぶ</button><span id="split-request-count"></span></div>
+ <div id="split-request-panels" aria-label="分解するコマを選ぶ"></div>
+ <div class="voice-batch-actions"><button type="button" id="split-request-build" class="main">元画像と依頼文を用意</button><span id="split-request-status" role="status"></span></div>
+ <section id="split-request-ready" aria-label="用意した分解依頼" hidden>
+  <div class="voice-batch-actions"><button type="button" id="split-request-folder">フォルダーにまとめて保存</button><button type="button" id="split-request-copy">依頼文をコピー</button></div>
+  <div id="split-request-files" aria-label="個別保存"></div>
+  <textarea id="split-request-prompt" aria-label="レイヤー分解の依頼文" readonly hidden></textarea>
+  <p class="muted">分解が済んだら、結果のPNGと配置JSONだけを戻します。</p>
+  <button type="button" id="split-request-import">分解PNGを戻す</button>
  </section>
 </dialog>
 <dialog id="split-dialog" aria-labelledby="split-title">
@@ -1104,8 +1130,10 @@ function parseSplitManifest(raw,active){
   });
   if(layers.filter(l=>l.role==='background').length!==1)throw Error('コマ '+entry.panel+' に背景PNGを1枚指定してください');
   const panel=doc.panels[entry.panel-1];
-  if(entry.source!==undefined&&!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&doc.assets[l.asset]?.name.normalize('NFC')===entry.source.normalize('NFC')))throw Error('コマ '+entry.panel+' の元絵が source と一致しません');
-  return {number:entry.panel,panel,size:canvas[0],source:entry.source,layers};
+  if(entry.panelId!==undefined&&(typeof entry.panelId!=='string'||entry.panelId!==panel.panelId))throw Error('コマ '+entry.panel+' が依頼時と違います。作品とコマ順をご確認ください');
+  if(entry.sourceAsset!==undefined&&(!splitBasename(entry.sourceAsset)||!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&!l.noeReaction&&l.asset===entry.sourceAsset)))throw Error('コマ '+entry.panel+' の元絵IDが依頼時と違います');
+  if(entry.source!==undefined&&!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&(entry.sourceAsset===undefined||l.asset===entry.sourceAsset)&&doc.assets[l.asset]?.name.normalize('NFC')===entry.source.normalize('NFC')))throw Error('コマ '+entry.panel+' の元絵が source と一致しません');
+  return {number:entry.panel,panel,size:canvas[0],source:entry.source,sourceAsset:entry.sourceAsset,layers};
  });
 }
 async function splitReadPng(file){
@@ -1152,13 +1180,13 @@ function newSplitLayer(info,a,size){
 }
 function splitOriginalLayers(info){
  const original=info.panel.layers.filter(l=>!l.kaExtracted),art=original.filter(l=>l.kind==='image'&&!l.noeReaction&&l.visible);
- const candidates=info.source?art.filter(l=>doc.assets[l.asset]?.name.normalize('NFC')===info.source.normalize('NFC')):
+ const candidates=info.sourceAsset?art.filter(l=>l.asset===info.sourceAsset):info.source?art.filter(l=>doc.assets[l.asset]?.name.normalize('NFC')===info.source.normalize('NFC')):
   art.filter(l=>l.layout==='original'&&l.depth==='画面固定'&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01&&Math.max(l.w,l.h)>=719.99);
  if(candidates.length>1)throw Error('コマ '+info.number+'：元絵の候補が複数あります。残す画像を非表示にしてから取り込んでください');
  let flat=candidates[0];
  const replaceOld=info.panel.layers.some(l=>l.kaExtracted);
- if(!info.source&&!replaceOld&&!flat&&art.length===1)flat=art[0];
- if(!info.source&&!replaceOld&&!flat&&art.length>1)throw Error('コマ '+info.number+'：元絵を特定できません。配置JSONの source に元絵のファイル名を指定してください');
+ if(!info.source&&!info.sourceAsset&&!replaceOld&&!flat&&art.length===1)flat=art[0];
+ if(!info.source&&!info.sourceAsset&&!replaceOld&&!flat&&art.length>1)throw Error('コマ '+info.number+'：元絵を特定できません。配置JSONの source に元絵のファイル名を指定してください');
  return original.map(l=>l===flat?{...l,visible:false}:l);
 }
 async function stageSplit(files){
@@ -1234,6 +1262,178 @@ function setupSplitImport(){
   motionReset(false);change(()=>{Object.assign(doc,{assets:draft.assets,panels:draft.panels,active:draft.active});selected=null},infos.length+'コマに分解PNGを配置しました');
   dialog.close();
  };
+}
+
+const splitReqDialog=()=>$('#split-request-dialog');
+let splitReqPicked=new Set(),splitReqInputs=new Map(),splitReqBusy='',splitReqPack=null;
+const splitReqSay=text=>$('#split-request-status').textContent=text;
+function splitReqSources(p){
+ // A prior import deliberately keeps the flat original hidden; do not use the assembled preview.
+ const arts=p.layers.filter(l=>l.kind==='image'&&!l.kaExtracted&&!l.noeReaction&&doc.assets[l.asset]&&splitBasename(doc.assets[l.asset].name));
+ const flat=arts.filter(l=>l.layout==='original'&&l.depth==='画面固定'&&Math.max(l.w,l.h)>=719.99&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01);
+ return [...new Map([...flat,...arts].map(l=>[l.asset,doc.assets[l.asset]])).values()];
+}
+const splitReqSelected=()=>doc.panels.flatMap((p,i)=>{
+ const source=splitReqSources(p).find(a=>a.id===splitReqInputs.get(p.panelId));
+ return source&&splitReqPicked.has(p.panelId)?[{p,i,source}]:[];
+});
+function splitReqReset(all=false){
+ splitReqPicked=new Set(doc.panels.filter(p=>splitReqSources(p).length&&(all||aiBatchPanelInfo(p).reason!=='サムネ候補')).map(p=>p.panelId));
+}
+function splitReqRelease(){
+ splitReqPack=null;$('#split-request-ready').hidden=true;$('#split-request-files').replaceChildren();
+ const t=$('#split-request-prompt');t.hidden=true;t.value='';
+}
+function splitReqRefresh(){
+ const busy=Boolean(splitReqBusy),n=splitReqSelected().length;
+ const pending=doc.panels.filter(p=>splitReqPicked.has(p.panelId)).length-n;
+ $('#split-request-count').textContent=n+' / '+doc.panels.length+'コマを用意'+(pending?'・元画像を選ぶ '+pending+'件':'');
+ $('#split-request-build').disabled=busy||!n||Boolean(pending);
+ $('#split-request-folder').hidden=typeof globalThis.showDirectoryPicker!=='function';
+ for(const id of ['split-request-default','split-request-all','split-request-folder','split-request-copy','split-request-close','split-request-import'])$('#'+id).disabled=busy;
+ for(const node of $('#split-request-panels').querySelectorAll('input,select'))node.disabled=busy||node.dataset.noSource==='true';
+ for(const button of $('#split-request-files').querySelectorAll('button'))button.disabled=busy;
+}
+function splitReqRender(){
+ $('#split-request-panels').replaceChildren(...doc.panels.map((p,i)=>{
+  const sources=splitReqSources(p),row=mk('div',null,'split-request-panel');
+  const check=mk('input'),label=mk('label',null,'split-request-check');
+  check.type='checkbox';check.checked=splitReqPicked.has(p.panelId);check.dataset.noSource=String(!sources.length);
+  const name=aiNames(i),f=aiBatchPanelInfo(p);
+  check.setAttribute('aria-label',name+'を分解する');
+  const thumb=mk('img');thumb.alt='';thumb.width=thumb.height=42;
+  const drawSource=()=>{
+   const source=sources.find(a=>a.id===splitReqInputs.get(p.panelId));
+   if(source)thumb.src=source.src;else thumb.removeAttribute('src');
+  };
+  drawSource();
+  const title=mk('span',null,'voice-batch-panel-label');
+  title.append(mk('strong',name),mk('small',!sources.length?'元画像なし':f.reason==='サムネ候補'?'サムネ':sources.length===1?sources[0].name:'元画像を選択'));
+  label.append(check,thumb,title);row.append(label);
+  check.onchange=()=>{if(check.checked)splitReqPicked.add(p.panelId);else splitReqPicked.delete(p.panelId);splitReqRelease();splitReqSay('');splitReqRefresh()};
+  if(sources.length>1){
+   const select=mk('select');select.setAttribute('aria-label',name+'の元画像');
+   select.add(new Option('選んでください',''));
+   for(const a of sources)select.add(new Option(a.name,a.id));
+   select.value=splitReqInputs.get(p.panelId)??'';
+   select.onchange=()=>{
+    if(select.value){splitReqInputs.set(p.panelId,select.value);splitReqPicked.add(p.panelId);check.checked=true}
+    else splitReqInputs.delete(p.panelId);
+    drawSource();splitReqRelease();splitReqSay('');splitReqRefresh();
+   };
+   row.append(select);
+  }
+  return row;
+ }));
+ splitReqRefresh();
+}
+async function splitReqImage(source){
+ const im=getImage(source);await im.decode();
+ const w=im.naturalWidth,h=im.naturalHeight;
+ if(w===h&&w>=20&&w<=4096&&/^data:image\/png;base64,/i.test(source.src)){
+  const r=await fetch(source.src);return {blob:await r.blob(),size:w,same:true};
+ }
+ const c=mk('canvas');c.width=c.height=720;const g=c.getContext('2d');
+ g.fillStyle='#fff8ed';g.fillRect(0,0,720,720);
+ const factor=720/Math.max(w,h),dw=w*factor,dh=h*factor;
+ g.drawImage(im,(720-dw)/2,(720-dh)/2,dw,dh);
+ const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+ if(!blob)throw Error('元画像をPNGにできませんでした');
+ return {blob,size:720,same:false};
+}
+function splitReqPrompt(records){
+ const fields=records.map(r=>({panel:r.i+1,panelId:r.p.panelId,source:r.source.name,sourceAsset:r.source.id,canvas:[r.size,r.size],layers:[]}));
+ const table=records.map(r=>r.name+' → コマ '+(r.i+1)+'（'+r.size+'×'+r.size+'）').join('\n');
+ return [
+  '【漫画のコマをレイヤー分解する依頼】',
+  '番号付き元絵を1枚ずつ処理する。画像の作り直しや清書ではなく、元絵を同じ構図のまま動かせるように分ける。複数コマを1枚にまとめない。',
+  '',
+  '■ 対象と入力画像',
+  table,'',
+  '■ Google Flowでの作業',
+  'Nano Bananaの画像編集・分解で、背景、キャラ（必要なら1人ずつ）、前景の小物を個別に抽出する。背景は、抽出した要素に隠れていた部分だけ補って、穴のない不透明PNGを1枚にする。',
+  '吹き出し・セリフ・漫画文字は元絵から文字ごと取り出す。入力文字を生成し直さない。誤字修正、別フォント化、文字の追加、塗り直しは禁止。必要なら元絵からのマスク切り抜きで対応する。',
+  '背景以外は透過PNG（実際のアルファ付き）。白地・市松模様を背景に焼き込まない。文字の上端・下端やフチも切らない。色、サイズ、ポーズ、元の重なり順を維持する。同じパーツを背景に残さない。',
+  '各コマのPNGは「p01_bg.png」「p01_char_01.png」「p01_prop_01.png」「p01_bubble_01.png」「p01_effect_01.png」のようにコマ番号ごとの一意なファイル名にする。存在しない要素は作らない。',
+  '',
+  '■ コマアトリエに戻すための配置JSON（Flowから自動で出る連携データではない）',
+  '結果PNGを確認した人またはエージェントが、下の対応表を基に各 layers を埋め、配置.jsonを1つ作る。panel、panelId、source、sourceAsset、canvasは書き換えない。sourceには出力用の番号付きファイル名ではなく、下の元ファイル名を使う。',
+  '各レイヤーは { "file":"p01_bg.png", "role":"background", "name":"背景", "x":0, "y":0 } の形式。role は background / character / prop / bubble / effect / other。背景は必ず1枚。吹き出しと漫画文字は bubble / effect にする。重なりの順番は必要に応じて z（奥から小→大）で指定。',
+  '背景は元のコマ全体、x=0, y=0。透明レイヤーも元絵と同じキャンバスに元位置のまま出せるなら x=0, y=0。切り抜きで余白を詰めた場合は、元キャンバス上の左上座標 x, y をピクセルで記入。位置が分からなければ推測せず、元絵との重ね合わせで確認する。',
+  '別で用意した出力先に完成PNGと配置.jsonを集め、「分解PNGを戻す」でそのファイルだけ選ぶ。元絵は確認できるよう非表示で残る。',
+  '',
+  '▼配置.jsonの下書き。空の layers は完成PNGに合わせて置き換える。',
+  JSON.stringify({version:1,panels:fields},null,2)
+ ].join('\n');
+}
+async function splitReqBuild(){
+ const selected=splitReqSelected(),origin=doc;
+ if(!selected.length||selected.length!==splitReqPicked.size||splitReqBusy||!splitReqDialog().open)return;
+ splitReqRelease();splitReqBusy='build';splitReqRefresh();
+ try{
+  const records=[];
+  for(const target of selected){
+   splitReqSay('元画像を用意中… '+(records.length+1)+' / '+selected.length);
+   const im=await splitReqImage(target.source);
+   if(origin!==doc||doc.panels[target.i]!==target.p||!splitReqDialog().open)throw Error('作品が変わったため中止しました');
+   records.push({...target,...im,name:'コマ'+String(target.i+1).padStart(2,'0')+'_元絵.png'});
+  }
+  const prompt=splitReqPrompt(records),notes={name:'分解依頼.txt',blob:new Blob([prompt],{type:'text/plain;charset=utf-8'})};
+  splitReqPack={records,notes,prompt,title:aiBatchSafeName(doc.title)};
+  $('#split-request-files').append(...records.map(v=>btn(v.name,()=>download(v.name,v.blob))),btn('分解依頼.txt',()=>download(notes.name,notes.blob)));
+  $('#split-request-ready').hidden=false;
+  const converted=records.filter(r=>!r.same).length;
+  splitReqSay(records.length+'枚と分解依頼.txtを用意しました。'+(converted?' うち'+converted+'枚は元絵を描き直さず、720×720のPNGに整えました。':' 元のPNGはそのままです。'));
+ }catch(e){splitReqSay(e.message||'分解依頼を用意できませんでした')}
+ finally{splitReqBusy='';splitReqRefresh()}
+}
+async function splitReqFolder(){
+ const pack=splitReqPack;if(!pack||splitReqBusy||typeof globalThis.showDirectoryPicker!=='function')return;
+ splitReqBusy='save';splitReqRefresh();let saved=0;
+ try{
+  const root=await showDirectoryPicker({mode:'readwrite'});
+  const name='NanoBanana分解_'+pack.title+'_'+uid().slice(0,8);
+  const folder=await root.getDirectoryHandle(name,{create:true});
+  const files=[...pack.records,pack.notes];
+  for(const f of files){
+   splitReqSay('保存中… '+(saved+1)+' / '+files.length);
+   try{await folder.getFileHandle(f.name);throw Error('同じ名前のファイルは上書きしません')}
+   catch(e){if(e.name!=='NotFoundError')throw e}
+   const handle=await folder.getFileHandle(f.name,{create:true});
+   const stream=await handle.createWritable();
+   try{await stream.write(f.blob);await stream.close();saved++}
+   catch(e){try{await stream.abort()}catch{}throw e}
+  }
+  splitReqSay('「'+name+'」に元画像と分解依頼.txtを保存しました。');
+ }catch(e){splitReqSay(e.name==='AbortError'&&!saved?'保存先を選ばなかったので、保存していません。':'まとめて保存できませんでした。'+(saved?saved+'件は保存済み。':'')+'個別に保存できます。')}
+ finally{splitReqBusy='';splitReqRefresh()}
+}
+function setupSplitRequest(){
+ const d=splitReqDialog();
+ $('#split-request-open').onclick=()=>{
+  if(recording||importingPanels||importingMaterials||splitBusy)return;
+  motionReset();splitReqRelease();splitReqSay('');splitReqInputs=new Map();
+  for(const p of doc.panels){
+   const sources=splitReqSources(p),flat=p.layers.filter(l=>l.kind==='image'&&!l.noeReaction&&!l.kaExtracted&&l.layout==='original'&&l.depth==='画面固定'&&Math.max(l.w,l.h)>=719.99&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01);
+   if(sources.length===1)splitReqInputs.set(p.panelId,sources[0].id);
+   else if(flat.length===1&&sources.some(a=>a.id===flat[0].asset))splitReqInputs.set(p.panelId,flat[0].asset);
+  }
+  splitReqReset();splitReqRender();d.showModal();
+ };
+ for(const [id,all] of [['split-request-default',false],['split-request-all',true]])$('#'+id).onclick=()=>{
+  splitReqReset(all);splitReqRelease();splitReqSay('');splitReqRender();
+ };
+ $('#split-request-build').onclick=splitReqBuild;
+ $('#split-request-folder').onclick=splitReqFolder;
+ $('#split-request-copy').onclick=async()=>{
+  if(!splitReqPack||splitReqBusy)return;
+  try{await navigator.clipboard.writeText(splitReqPack.prompt);splitReqSay('分解依頼文をコピーしました。')}
+  catch{const t=$('#split-request-prompt');t.value=splitReqPack.prompt;t.hidden=false;t.focus();t.select();splitReqSay('選択した分解依頼文をコピーしてください。')}
+ };
+ $('#split-request-import').onclick=()=>{d.close();$('#split-open').click()};
+ $('#split-request-close').onclick=()=>d.close();
+ d.addEventListener('cancel',e=>{if(splitReqBusy)e.preventDefault()});
+ d.addEventListener('close',splitReqRelease);
 }
 
 function favorite(){
@@ -3442,5 +3642,5 @@ function setupAutosave(){
  }catch{autosaveError()}
 }
 
-validate(doc);setupPanelImport();setupSplitImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();setupAutosave();
+validate(doc);setupPanelImport();setupSplitImport();setupSplitRequest();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();setupAutosave();
 </script></body></html>
