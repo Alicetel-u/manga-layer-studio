@@ -391,3 +391,16 @@ textarea{overscroll-behavior:contain}
 @media(max-width:760px){#autosave-state{max-width:35vw}}
 #autosave-state[data-state=ok]{color:#a3dfc6}
 #autosave-state[data-state=warn]{color:#ffdb9e}
+
+/* Timing is visible on the storyboard; detailed controls stay tucked away. */
+.panel-thumb .thumb-seconds{position:absolute;right:5px;bottom:5px;background:#211c2be8;color:#fff;border-radius:4px;padding:2px 4px;font-size:10px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.25;pointer-events:none}
+#tempo-open[aria-expanded=true]{color:var(--warm);border-color:var(--warm)}
+#tempo-tools{margin:8px 0 3px;padding:8px 10px;background:#26262f;border:1px solid var(--line);border-radius:9px}
+#tempo-tools[hidden],#tempo-tools [hidden]{display:none!important}
+.tempo-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;color:var(--txt);font-size:12px}
+#tempo-total{color:var(--sub);font-variant-numeric:tabular-nums}
+#tempo-play{margin-left:auto}
+#tempo-tools .slider-field{display:grid;gap:3px;margin-top:6px;max-width:325px}
+#tempo-tools .slider-caption{display:flex;justify-content:space-between;gap:8px}
+#tempo-tools input[type=range]{width:100%;max-width:none;accent-color:var(--warm)}
+#tempo-info{margin:4px 0 0;line-height:1.55}

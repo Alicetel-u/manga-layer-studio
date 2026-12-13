@@ -266,13 +266,23 @@ function queueThumbs(){
  });
 }
 function panelStrip(){
- const el=$('#panels');const left=el.scrollLeft;
+ const el=$('#panels'),left=el.scrollLeft,checks=sequenceSteps(doc.panels,turnMode());
+ const tempo=!$('#tempo-tools').hidden;
  el.replaceChildren(...doc.panels.map((p,i)=>{
-  const n=String(i+1).padStart(2,'0'),b=btn(null,e=>{const keyboard=e?.detail===0;motionReset(false);doc.active=i;selected=null;sync();const current=el.querySelector('.active');current?.scrollIntoView({block:'nearest',inline:'nearest'});if(keyboard)current?.focus({preventScroll:true})},'panel-thumb'+(i===doc.active?' active':''));
-  b.setAttribute('aria-label','コマ '+n+' を開く');b.setAttribute('aria-pressed',String(i===doc.active));b.title='コマ '+n;
-  const c=mk('canvas');c.width=c.height=136;c.setAttribute('aria-hidden','true');b.append(c,mk('span',n,'badge'));return b;
+  const n=String(i+1).padStart(2,'0'),step=checks[i],stamp=tempoTime(step.frames/movieFps);
+  const b=btn(null,async e=>{
+   const keyboard=e?.detail===0;
+   if(tempo){if(!await playFrom(i))return}
+   else{motionReset(false);doc.active=i;selected=null;sync()}
+   const current=el.querySelector('.active');current?.scrollIntoView({block:'nearest',inline:'nearest'});
+   if(keyboard)current?.focus({preventScroll:true});
+  },'panel-thumb'+(i===doc.active?' active':''));
+  b.setAttribute('aria-label','コマ '+n+'、'+stamp+'。'+(tempo?'ここから通し再生':'開く'));
+  b.setAttribute('aria-pressed',String(i===doc.active));b.title='コマ '+n+'・'+stamp+(step.next?'（めくり込み）':'')+(step.endCard?'・サムネ':'');
+  const c=mk('canvas');c.width=c.height=136;c.setAttribute('aria-hidden','true');
+  b.append(c,mk('span',n,'badge'),mk('span',stamp,'thumb-seconds'));return b;
  }));
- el.scrollLeft=left;$('#panel-count').textContent=doc.panels.length+'コマ';queueThumbs();
+ el.scrollLeft=left;$('#panel-count').textContent=doc.panels.length+'コマ';tempoSync(checks);queueThumbs();
 }
 const LAYER_MIME='application/x-komaatelier-layer';
 let layerDrag=null;
@@ -372,7 +382,7 @@ function fileDropZone(zone,handler){
 function isUneditedDemo(){
  const p=doc.panels[0];
  return doc===importDemoDoc&&doc.panels.length===1&&JSON.stringify(p.layers)===importDemoLayers&&
-  !p.voiceLines?.length&&p.camera===undefined&&p.seconds===undefined&&
+  !p.voiceLines?.length&&p.camera===undefined&&p.seconds===undefined&&p.tempoPause===undefined&&
   (p.assetIds||[]).every(id=>importDemoAssetIds.includes(id));
 }
 function canFillLastBlank(){
@@ -685,7 +695,7 @@ function okayLayer(l,assets,ids){
 function validate(d){
  if(!d||d.version!==1||typeof d.title!=='string'||d.title.length>70||!d.assets||Array.isArray(d.assets)||Object.keys(d.assets).length>200||!Array.isArray(d.panels)||d.panels.length<1||d.panels.length>60||!Number.isInteger(d.active)||!d.panels[d.active])throw Error('対応していない作品ファイルです');
  for(const [id,a] of Object.entries(d.assets))if(!assetOK(a)||a.id!==id||!/^[\w-]{1,65}$/.test(id)||['__proto__','constructor','prototype'].includes(id))throw Error('素材形式が不正です');
- for(const p of d.panels){if(p.camera!==undefined&&!Object.hasOwn(CAM,p.camera))throw Error('カメラ設定が不正です');if(p.seconds!==undefined&&(!Number.isFinite(p.seconds)||p.seconds<1||p.seconds>30))throw Error('コマの尺が不正です');if(!Array.isArray(p.layers)||p.layers.length>180)throw Error('レイヤー数が上限を超えました');let ids=new Set();for(const l of p.layers)okayLayer(l,d.assets,ids)}
+ for(const p of d.panels){if(p.tempoPause!==undefined&&(!Number.isFinite(p.tempoPause)||p.tempoPause<0||p.tempoPause>2))throw Error('セリフ後の間が不正です');if(p.camera!==undefined&&!Object.hasOwn(CAM,p.camera))throw Error('カメラ設定が不正です');if(p.seconds!==undefined&&(!Number.isFinite(p.seconds)||p.seconds<1||p.seconds>30))throw Error('コマの尺が不正です');if(!Array.isArray(p.layers)||p.layers.length>180)throw Error('レイヤー数が上限を超えました');let ids=new Set();for(const l of p.layers)okayLayer(l,d.assets,ids)}
  if(d.turnMode!==undefined&&!Object.hasOwn(turnModes,d.turnMode))throw Error('コマ切替の設定が不正です');
  if(d.bgm!==undefined)checkBgm(d.bgm);
  return voiceCheckDocument(d);
@@ -890,8 +900,7 @@ function refreshMotionUI(){
  if($('#camera-summary').textContent!==camLabel)$('#camera-summary').textContent=camLabel;
  const badge=$('#camera-preset-icon'),mode=resolvedCamera(p);
  if(badge.dataset.preset!==mode){badge.dataset.preset=mode;badge.replaceChildren(uiIcon(cameraGlyphs[mode]))}
- $('#clip-duration').value=clamp(norm(p.seconds,3),1,30);$('#duration-value').value=duration(p).toFixed(1)+' 秒';
- const total=sequence&&sequencePlan?.[doc.active]?sequencePlan[doc.active].frames/movieFps:duration(p);
+ const total=sequence&&sequencePlan?.[doc.active]?sequencePlan[doc.active].frames/movieFps:previewHold();
  $('#turn-mode').value=turnMode();
  $('#clip-time').max=total;
  $('#clip-time').value=previewT;
@@ -917,33 +926,67 @@ function tick(now){
   if(elapsed<step.frames/movieFps){raf=requestAnimationFrame(tick);return}
   previewT=(step.frames-1)/movieFps;
  }else{
-  previewT=Math.min(duration(),(now-startAt)/1000);draw();refreshMotionUI();
-  if(previewT<duration()){raf=requestAnimationFrame(tick);return}
+  const total=previewHold();previewT=Math.min(total,(now-startAt)/1000);draw();refreshMotionUI();
+  if(previewT<total){raf=requestAnimationFrame(tick);return}
  }
  stopBgmPreview();stopEditorVoices();playing=false;sequence=false;sequencePlan=null;refreshMotionUI();
 }
+let tempoFocusStep=null;
+const previewHold=()=>!$('#tempo-tools').hidden&&tempoFocusStep?.p===page()?tempoFocusStep.hold/movieFps:duration();
+const tempoTime=seconds=>seconds.toFixed(2).replace(/0$/,'')+'秒';
+function tempoSync(steps){
+ const step=tempoFocusStep=steps[doc.active],p=step.p,pause=p.tempoPause??0;
+ const label='コマ '+String(doc.active+1).padStart(2,'0')+(step.endCard?'・サムネ':'');
+ $('#tempo-panel').textContent=label+' ／ '+tempoTime(step.frames/movieFps);
+ $('#tempo-total').textContent='全体 '+tempoTime(steps.reduce((sum,v)=>sum+v.frames,0)/movieFps);
+ $('#tempo-silent').hidden=step.voiced;$('#tempo-voiced').hidden=!step.voiced;
+ $('#clip-duration').value=p.seconds??(step.endCard?2:3);
+ $('#duration-value').value=tempoTime(Number($('#clip-duration').value));
+ $('#tempo-gap').value=pause;$('#tempo-gap-value').value='＋'+tempoTime(pause);
+ $('#tempo-info').textContent=(step.voiced?'セリフとリアクションが終わってから切り替えます。':step.endCard?'最後のサムネは標準で2秒です。':'コマ一覧を押すと、そのコマから確認できます。')+(step.next?' 表示の尺にはめくり0.30秒を含みます。':'');
+}
+async function playFrom(i){
+ if(recording||!doc.panels[i])return false;
+ motionReset(false);
+ const origin=doc, stamp=bgmSession;
+ if(doc.bgm?.volume){
+  try{await voiceAudioContext().resume();await decodeBgm(doc.bgm)}
+  catch(e){if(stamp===bgmSession)status(e.message||'BGMを再生できませんでした')}
+ }
+ if(stamp!==bgmSession||doc!==origin||recording)return false;
+ sequencePlan=sequenceSteps(doc.panels,turnMode());
+ const offset=sequencePlan.slice(0,i).reduce((n,s)=>n+s.frames,0)/movieFps;
+ sequence=true;preview=true;playing=true;doc.active=i;selected=null;startAt=performance.now();
+ sync();playSequenceStep();playSequenceBgm(sequencePlan,startAt-offset*1000);
+ raf=requestAnimationFrame(tick);return true;
+}
 function motionSetup(){
- $('#clip-duration').oninput=e=>$('#duration-value').value=Number(e.target.value).toFixed(1)+' 秒';
- $('#clip-duration').onchange=e=>{const v=clamp(Number(e.target.value)||3,1,30);change(()=>page().seconds=v,'このコマの尺を変更しました')};
+ const update=(id,key,min,max,fallback,output,prefix='')=>{
+  const control=$('#'+id);
+  const pauseForEdit=()=>{if(playing)motionReset()};
+  control.addEventListener('pointerdown',pauseForEdit);
+  control.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))pauseForEdit()});
+  control.oninput=e=>$('#'+output).value=prefix+tempoTime(Number(e.target.value));
+  control.onchange=e=>{
+   const p=page(),n=Number(e.target.value),v=clamp(Number.isFinite(n)?n:fallback,min,max);
+   motionReset(false);change(()=>p[key]=v,'コマのテンポを変更しました');
+  };
+ };
+ update('clip-duration','seconds',1,30,3,'duration-value');
+ update('tempo-gap','tempoPause',0,2,0,'tempo-gap-value','＋');
+ $('#tempo-open').onclick=()=>{
+  const section=$('#tempo-tools');section.hidden=!section.hidden;
+  $('#tempo-open').setAttribute('aria-expanded',String(!section.hidden));
+  if(!sequence&&preview)motionReset(false);panelStrip();refreshMotionUI();draw();
+ };
+ $('#tempo-play').onclick=()=>playFrom(doc.active);
  $('#play-motion').onclick=()=>{
   if(sequence)motionReset(false);
   if(playing){stopEditorVoices();playing=false;cancelAnimationFrame(raf);refreshMotionUI();return}
-  if(previewT>=duration())previewT=0;preview=true;playing=true;startAt=performance.now()-previewT*1000;refreshMotionUI();playEditorVoices(page(),previewT);raf=requestAnimationFrame(tick);
+  if(previewT>=previewHold())previewT=0;preview=true;playing=true;startAt=performance.now()-previewT*1000;refreshMotionUI();playEditorVoices(page(),previewT);raf=requestAnimationFrame(tick);
  };
- $('#clip-time').oninput=e=>{const t=Number(e.target.value);motionReset(false);preview=true;previewT=Math.min(t,duration());draw();refreshMotionUI()};
- $('#play-all').onclick=async()=>{
-  if(sequence&&playing){motionReset();return}
-  motionReset(false);
-  if(doc.bgm?.volume){
-   const stamp=bgmSession,button=$('#play-all');
-   button.disabled=true;
-   try{await voiceAudioContext().resume();await decodeBgm(doc.bgm)}
-   catch(e){if(stamp===bgmSession)status(e.message||'BGMを再生できませんでした')}
-   finally{button.disabled=false}
-   if(stamp!==bgmSession||recording)return;
-  }
-  sequencePlan=sequenceSteps(doc.panels,turnMode());sequence=true;preview=true;playing=true;doc.active=0;selected=null;startAt=performance.now();sync();playSequenceStep();playSequenceBgm(sequencePlan,startAt);raf=requestAnimationFrame(tick);
- };
+ $('#clip-time').oninput=e=>{const t=Number(e.target.value);motionReset(false);preview=true;previewT=Math.min(t,previewHold());draw();refreshMotionUI()};
+ $('#play-all').onclick=()=>{if(sequence&&playing)motionReset();else playFrom(0)};
  $('#exit-preview').onclick=()=>motionReset();
  $('#turn-mode').onchange=e=>{const mode=e.target.value;motionReset(false);change(()=>doc.turnMode=mode)};
  movieSetup();
@@ -955,15 +998,19 @@ const turnMode=()=>Object.hasOwn(turnModes,doc.turnMode)?doc.turnMode:'page';
 const turnLength=9; // 0.30 s at 30 fps.
 const turnSound='data:audio/wav;base64,'+$('#turn-sound').textContent.trim();
 const toMovieFrames=secs=>Math.max(1,Math.ceil(secs*movieFps-1e-7));
-function sequenceSteps(panels,mode){
+function sequenceSteps(panels,mode,whole=true){
  return panels.map((p,i)=>{
   const next=mode!=='cut'?panels[i+1]:null,voices=voiceSchedule(p).list;
   const last=voices.at(-1), clips=voices.map(({r,at})=>({src:r.audio.src,at,duration:r.audio.seconds}));
-  // If the shot has a reaction, finish it before turning even after the dialogue ends.
-  const seconds=next&&last?Math.max(.65,last.at+last.r.audio.seconds+.08,kaReactionEnd(p)):duration(p);
+  const endCard=whole&&i===panels.length-1&&!last&&aiBatchPanelInfo(p).reason==='サムネ候補';
+  const reaction=kaReactionEnd(p);
+  // Finish both voice and reaction; the optional comedy beat adds to the quick default.
+  const seconds=!whole?duration(p):last
+   ?Math.max(.65,last.at+last.r.audio.seconds+.08,reaction)+(p.tempoPause??0)
+   :Math.max(p.seconds??(endCard?2:3),reaction);
   const hold=toMovieFrames(seconds),frames=hold+(next?turnLength:0);
   if(next&&mode==='page')clips.push({src:turnSound,at:hold/movieFps});
-  return {p,next,hold,frames,clips};
+  return {p,next,hold,frames,clips,voiced:Boolean(last),endCard};
  });
 }
 let turnCanvas,turnContext;
@@ -1097,7 +1144,7 @@ function movieSettings(){
  const webm=$('#movie-format').value==='webm', scopes=$('#movie-scope'),sizes=$('#movie-size');
  if(webm){scopes.value='panel';sizes.value='square'}
  scopes.disabled=sizes.disabled=webm||Boolean(movieJob);
- const selection=movieSelection(),{panels,first,single,mode}=selection,steps=sequenceSteps(panels,mode),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
+ const selection=movieSelection(),{panels,first,single,mode}=selection,steps=sequenceSteps(panels,mode,!single),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
  const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0),hasBgm=!single&&doc.bgm?.volume;
  $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'');
  renderMovieVoiceCheck(selection);
@@ -1335,7 +1382,7 @@ async function movieMix(clips,frames,music=null,offset=0){
 }
 async function exportMp4(options){
  const feedback=$('#movie-feedback'),progress=$('#movie-progress'),start=$('#movie-start'),close=$('#movie-close'),format=$('#movie-format');
- const steps=sequenceSteps(options.panels.map(clone),options.mode),total=steps.reduce((n,v)=>n+v.frames,0);
+ const steps=sequenceSteps(options.panels.map(clone),options.mode,!options.single),total=steps.reduce((n,v)=>n+v.frames,0);
  if(total>5*60*movieFps){feedback.textContent='ブラウザでのMP4書き出しは5分までです。コマを分けて書き出してください。';return}
  if(!globalThis.VideoEncoder||!globalThis.DecompressionStream){
   feedback.textContent='このブラウザーではMP4を作成できません。Chrome・Edgeで開くか、WebMを選んでください。';return
@@ -2051,6 +2098,7 @@ function voiceExportJobs(){
  voiceSay(jobs.length+'行の生成指示を保存しました');
 }
 function voiceSetup(){
+ $('#voice-dialog').addEventListener('close',()=>panelStrip());
  setupVoiceReview();
  const dlg=$('#voice-dialog'),open=$('#voice-open');open.prepend(uiIcon('voice'));
  open.onclick=()=>{

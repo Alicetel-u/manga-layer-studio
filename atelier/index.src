@@ -28,7 +28,13 @@
   <strong class="camera-entry-title">カメラワーク</strong>
   <span class="camera-entry-state"><span id="camera-preset-icon" aria-hidden="true"></span><span id="camera-summary"></span></span>
   <span class="camera-entry-arrow" aria-hidden="true"></span>
- </button><details><summary>コマの尺</summary><div class="motion-more"><label class="slider-field"><span class="slider-caption">コマの尺<output id="duration-value"></output></span><input id="clip-duration" type="range" min="1" max="30" step=".1"></label></div></details></div>
+ </button><button type="button" id="tempo-open" aria-controls="tempo-tools" aria-expanded="false">テンポ調整</button></div>
+ <section id="tempo-tools" aria-label="テンポ調整" hidden>
+  <div class="tempo-top"><strong id="tempo-panel"></strong><output id="tempo-total" aria-label="動画全体の長さ"></output><button type="button" id="tempo-play">ここから確認</button></div>
+  <label class="slider-field" id="tempo-silent"><span class="slider-caption">コマの尺<output id="duration-value"></output></span><input id="clip-duration" type="range" min="1" max="30" step=".1"></label>
+  <label class="slider-field" id="tempo-voiced" hidden><span class="slider-caption">セリフ後に足す間<output id="tempo-gap-value"></output></span><input id="tempo-gap" type="range" min="0" max="2" step=".05"></label>
+  <p id="tempo-info" class="muted"></p>
+ </section>
 </div></section>
 <aside class="right"><h1>編集</h1><div id="selection"></div><div class="section-head"><h2>レイヤー</h2><span class="muted">上が手前・下が奥</span></div><div id="layers"></div><details class="agent"><summary>AIの修正案を適用 <span aria-hidden="true">▸</span></summary><p>AIが作った修正JSONを貼り付け。適用後も「戻す」で取り消せます。</p><button id="agent">修正案を貼る</button><button id="context">AIに渡す情報をコピー</button></details></aside>
 </main><footer><span id="status" role="status">準備完了</span><span>画像・音声はPC内で処理</span></footer>
