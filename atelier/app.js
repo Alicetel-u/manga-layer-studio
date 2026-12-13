@@ -1023,13 +1023,76 @@ function movieSelection(){
  return {single,first:single?doc.active+1:1,panels:single?[page()]:doc.panels,
   height:movieFormats[$('#movie-size').value]||720,format:$('#movie-format').value,mode:single?'cut':turnMode()};
 }
+let movieVoiceReturn=false;
+function movieVoiceIssues(selection){
+ const issues=[];
+ for(const [offset,p] of selection.panels.entries()){
+  const idx=selection.first-1+offset;
+  if(aiBatchPanelInfo(p).reason==='サムネ候補')continue;
+  const rows=voiceRows(p),balloons=aiSpeechHints(p);
+  rows.forEach((r,j)=>{
+   if(r.role==='skip'||voiceUsable(r))return;
+   const reasons=[];
+   if(!r.text.trim())reasons.push('セリフ未入力');
+   else if(voiceReviewTextIssue(r))reasons.push('文字を確認');
+   if(voiceReviewSpeakerIssue(r))reasons.push('話者未確定');
+   if(!reasons.length)reasons.push(!r.confirmed?'セリフと話者が未確定':r.audio?'修正後の音声が未生成':'音声未生成');
+   issues.push({idx,p,r,caption:'セリフ '+(j+1),text:r.text,reasons});
+  });
+  // Unbound rows may already describe a visible balloon, including explicit no-read rows.
+  // Reserve one such row per unbound balloon before warning about missing lines.
+  const balloonIds=new Set(balloons.map(l=>l.id)),bound=new Set(rows.map(r=>r.layerId).filter(id=>balloonIds.has(id)));
+  let unbound=0;
+  for(const r of rows.filter(x=>!balloonIds.has(x.layerId))){
+   const matches=r.mark?balloons.filter(l=>!bound.has(l.id)&&Math.abs(l.x-r.mark.x)<=Math.max(24,l.w*.38)&&Math.abs(l.y-r.mark.y)<=Math.max(24,l.h*.38)):[];
+   if(matches.length===1)bound.add(matches[0].id);else unbound++;
+  }
+  const unregistered=balloons.filter(l=>!bound.has(l.id)).slice(unbound);
+  for(const layer of unregistered)issues.push({idx,p,layer,caption:'吹き出し',text:layer.kind==='speech'?layer.text:layer.name,reasons:['台本未登録']});
+ }
+ return issues;
+}
+function openMovieVoiceIssue(issue){
+ if(recording||voiceBusy||doc.panels[issue.idx]!==issue.p)return;
+ const {idx,p,layer}=issue;
+ motionReset(false);doc.active=idx;selected=null;sync();
+ movieVoiceReturn=true;
+ $('#movie-dialog').close();
+ $('#voice-open').click();
+ const target=issue.r||voiceRows(p).find(r=>r.layerId===layer?.id);
+ if(target)voiceSelectRow(target,true);
+ else if(layer){
+  const row=voiceExtractRows(p).find(r=>r.layerId===layer.id);
+  if(row){voiceCheckpoint(()=>{(p.voiceLines||=[]).push(row)});voiceSelectRow(row,true)}
+  else voiceRender();
+ }
+ voiceSay(issue.reasons.join('・'));
+}
+function renderMovieVoiceCheck(selection){
+ const issues=movieVoiceIssues(selection);
+ const section=$('#movie-voice-check'),list=$('#movie-voice-issues');
+ section.hidden=issues.length===0||Boolean(movieJob);
+ $('#movie-voice-title').textContent='音声を確認：'+issues.length+' 件';
+ $('#movie-start').textContent=issues.length?'そのまま書き出す':'書き出し開始';
+ list.replaceChildren(...issues.map(issue=>{
+  const row=mk('li'),jump=btn(null,()=>openMovieVoiceIssue(issue),'movie-voice-jump');
+  const label=mk('strong',aiNames(issue.idx)+'・'+issue.caption);
+  const state=mk('span',issue.reasons.join('・'),'movie-voice-state');
+  jump.append(label,state,mk('span','›','movie-voice-arrow'));
+  if(issue.text){const snippet=mk('span',issue.text.trim().replace(/\s+/g,' ').slice(0,60),'movie-voice-preview');jump.append(snippet)}
+  jump.disabled=recording||voiceBusy;
+  row.append(jump);return row;
+ }));
+}
+
 function movieSettings(){
  const webm=$('#movie-format').value==='webm', scopes=$('#movie-scope'),sizes=$('#movie-size');
  if(webm){scopes.value='panel';sizes.value='square'}
  scopes.disabled=sizes.disabled=webm||Boolean(movieJob);
- const {panels,first,single,mode}=movieSelection(),steps=sequenceSteps(panels,mode),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
+ const selection=movieSelection(),{panels,first,single,mode}=selection,steps=sequenceSteps(panels,mode),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
  const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0),hasBgm=!single&&doc.bgm?.volume;
  $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'');
+ renderMovieVoiceCheck(selection);
 }
 // BGM is part of the project. A reusable default stays in this browser only.
 const bgmLimit=12*1024*1024,bgmPattern=/^data:audio\/(?:mpeg|wav|mp4|ogg);base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -1980,12 +2043,22 @@ function voiceSetup(){
  setupVoiceReview();
  const dlg=$('#voice-dialog'),open=$('#voice-open');open.prepend(uiIcon('voice'));
  open.onclick=()=>{
+  $('#voice-close').textContent=movieVoiceReturn?'書き出し設定に戻る':'編集に戻る';
   motionReset();voicePanel=doc.active;selectedVoice='';voicePinMode=false;voiceSay('');
-  voiceReviewSelected.clear();voiceViewSet('panel');if(vp().voiceLines===undefined)voiceExtract(vp());aiVoiceScope();dlg.showModal();voiceRender();const p=vp();
+  voiceReviewSelected.clear();voiceViewSet('panel');if(!movieVoiceReturn&&vp().voiceLines===undefined)voiceExtract(vp());aiVoiceScope();dlg.showModal();voiceRender();const p=vp();
   Promise.allSettled(p.layers.filter(l=>l.kind==='image').map(l=>getImage(doc.assets[l.asset])?.decode())).then(()=>{if(dlg.open&&vp()===p)voiceMarkView()});
  };
- $('#voice-close').onclick=()=>dlg.close();
- dlg.addEventListener('close',()=>{stopBoardVoices();voicePinMode=false;sync();open.focus({preventScroll:true})});
+ function mayLeaveVoice(){
+  if(movieVoiceReturn&&voiceBusy){voiceSay('生成が終わるまでお待ちください。');return false}
+  return true;
+ }
+ $('#voice-close').onclick=()=>{if(mayLeaveVoice())dlg.close()};
+ dlg.addEventListener('cancel',e=>{if(!mayLeaveVoice())e.preventDefault()});
+ dlg.addEventListener('close',()=>{
+  stopBoardVoices();voicePinMode=false;sync();
+  const backToExport=movieVoiceReturn;movieVoiceReturn=false;
+  if(backToExport)$('#export-motion').click();else open.focus({preventScroll:true});
+ });
  $('#voice-add').onclick=()=>{
   if(voiceRows(vp()).length>=100){voiceSay('1コマ100行まで追加できます');return}
   const r=voiceBlank();voiceCheckpoint(()=>{(vp().voiceLines||=[]).push(r)});voiceSelectRow(r,true);

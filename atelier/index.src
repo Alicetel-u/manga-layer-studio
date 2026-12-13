@@ -144,6 +144,11 @@
   <label>形式<select id="movie-format"><option value="mp4">MP4</option><option value="webm">WebM（このコマ・正方形）</option></select></label>
  </div>
  <p id="movie-summary" class="muted"></p>
+ <section id="movie-voice-check" aria-labelledby="movie-voice-title" hidden>
+  <h3 id="movie-voice-title" aria-live="polite"></h3>
+  <ul id="movie-voice-issues"></ul>
+  <p>行を選ぶと音声編集へ移動します。そのまま書き出す場合、未完了の行だけ読み上げません。</p>
+ </section>
  <progress id="movie-progress" max="1" value="0" aria-label="動画の書き出し進捗" hidden></progress>
  <p id="movie-feedback" role="status" aria-live="polite"></p>
  <div class="dialog-actions"><button type="button" id="movie-close">閉じる</button><button type="button" class="main" id="movie-start">書き出し開始</button></div>
