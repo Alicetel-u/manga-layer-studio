@@ -27,6 +27,7 @@ doc = dict(version=1, title="夜ふかし、バレた？", assets=assets, panels
 template = (root / "index.src").read_text(encoding="utf-8")
 template = template.replace("__REACTION__", (root / "noe-reaction.json").read_text(encoding="utf-8").replace("<", "\\u003c"))
 template = template.replace("__DEMO__", json.dumps(doc, ensure_ascii=False).replace("<", "\\u003c"))
+template = template.replace("__TURN_SOUND__", base64.b64encode((root / "assets" / "page-turn.wav").read_bytes()).decode("ascii"))
 for token, filename in [("__MP4_MUX__", "mediabunny.js"), ("__MP4_AAC__", "mediabunny-aac-encoder.js")]:
     content = (root / "vendor" / filename).read_bytes()
     template = template.replace(token, base64.b64encode(gzip.compress(content, mtime=0)).decode("ascii"))

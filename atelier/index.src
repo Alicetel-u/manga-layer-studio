@@ -17,7 +17,7 @@
 
 <div class="workspace"><div class="paper"><canvas id="canvas" width="720" height="720" aria-label="漫画コマのキャンバス"></canvas></div></div>
 <div class="motionbar player" aria-label="プレビューの再生">
- <div class="player-top"><div class="player-buttons"><button id="play-motion" class="main">▶ このコマを再生</button><button id="play-all" class="series-play">▶ 通し再生</button><button id="exit-preview" hidden>編集に戻る</button></div><span id="motion-clock" aria-label="再生時間"></span></div>
+ <div class="player-top"><div class="player-buttons"><button id="play-motion" class="main">▶ このコマを再生</button><button id="play-all" class="series-play">▶ 通し再生</button><select id="turn-mode" aria-label="コマの切り替え"><option value="page">ページめくり＋SE</option><option value="silent">ページめくり（音なし）</option><option value="cut">カット</option></select><button id="exit-preview" hidden>編集に戻る</button></div><span id="motion-clock" aria-label="再生時間"></span></div>
  <input type="range" id="clip-time" min="0" max="3" value="0" step=".02" aria-label="再生位置">
  <div class="player-settings"><button type="button" id="camera-open" aria-haspopup="dialog">
   <span class="camera-emblem" aria-hidden="true"></span>
@@ -108,6 +108,7 @@
  <div class="dialog-actions"><button type="button" id="movie-close">閉じる</button><button type="button" class="main" id="movie-start">書き出し開始</button></div>
  <details class="movie-notices"><summary>動画ライブラリのライセンス</summary><p><a href="https://github.com/Vanilagy/mediabunny">Mediabunny / AAC encoder</a>（MPL-2.0）。AAC補助は <a href="https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b">FFmpeg</a>（LGPL-2.1以降）を使用します。<a href="https://github.com/Alicetel-u/manga-layer-studio/tree/main/atelier/vendor">ライセンス・対応するソース</a></p></details>
 </dialog>
+<script id="turn-sound" type="application/octet-stream">__TURN_SOUND__</script>
 <script id="movie-mux" type="application/octet-stream">__MP4_MUX__</script>
 <script id="movie-aac" type="application/octet-stream">__MP4_AAC__</script>
 <script id="demo" type="application/json">__DEMO__</script><script id="noe-reaction-data" type="application/json">__REACTION__</script>

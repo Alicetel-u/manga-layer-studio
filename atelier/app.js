@@ -148,7 +148,11 @@ function paint(g,overlay,set=layers(),paper=true,kaCtx=null){
   g.restore();
  }
 }
-function draw(){if(preview)drawMotion(ctx,previewT);else paint(ctx,true)}
+function draw(){
+ const step=sequence&&sequencePlan?.[doc.active];
+ if(step)drawTurn(ctx,step,Math.min(step.frames-1,Math.floor(previewT*movieFps+1e-7)));
+ else if(preview)drawMotion(ctx,previewT);else paint(ctx,true)
+}
 function hit(x,y){
  return [...layers()].reverse().find(l=>{if(!l.visible)return false;const a=-l.angle*Math.PI/180,dx=x-l.x,dy=y-l.y,rx=dx*Math.cos(a)-dy*Math.sin(a),ry=dx*Math.sin(a)+dy*Math.cos(a);
  if(Math.abs(rx)>l.w/2+7||Math.abs(ry)>l.h/2+7)return false;
@@ -415,6 +419,7 @@ function validate(d){
  if(!d||d.version!==1||typeof d.title!=='string'||d.title.length>70||!d.assets||Array.isArray(d.assets)||Object.keys(d.assets).length>200||!Array.isArray(d.panels)||d.panels.length<1||d.panels.length>60||!Number.isInteger(d.active)||!d.panels[d.active])throw Error('対応していない作品ファイルです');
  for(const [id,a] of Object.entries(d.assets))if(!assetOK(a)||a.id!==id||!/^[\w-]{1,65}$/.test(id)||['__proto__','constructor','prototype'].includes(id))throw Error('素材形式が不正です');
  for(const p of d.panels){if(p.camera!==undefined&&!Object.hasOwn(CAM,p.camera))throw Error('カメラ設定が不正です');if(p.seconds!==undefined&&(!Number.isFinite(p.seconds)||p.seconds<1||p.seconds>30))throw Error('コマの尺が不正です');if(!Array.isArray(p.layers)||p.layers.length>180)throw Error('レイヤー数が上限を超えました');let ids=new Set();for(const l of p.layers)okayLayer(l,d.assets,ids)}
+ if(d.turnMode!==undefined&&!Object.hasOwn(turnModes,d.turnMode))throw Error('コマ切替の設定が不正です');
  return voiceCheckDocument(d);
 }
 function download(name,value){const u=URL.createObjectURL(value);let a=mk('a');a.href=u;a.download=name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
@@ -508,7 +513,7 @@ const CAM={auto:'おまかせ',push:'寄る',pull:'引く',slide:'右へ',slideB
 const OBJ={'auto':'おまかせ','none':'なし','pop':'飛び出す','flinch':'ビクッ','float':'ふわっと','slide':'スライド','bounce':'弾む','rock':'ゆらす','appear':'登場'};
 const MOTION_ICONS={auto:'✦',none:'—',pop:'↗',flinch:'⚡',float:'≈',slide:'→',bounce:'↥',rock:'↔',appear:'◉'};
 
-let playing=false, preview=false, previewT=0, startAt=0, raf=0, recording=false, sequence=false;
+let playing=false, preview=false, previewT=0, startAt=0, raf=0, recording=false, sequence=false, sequencePlan=null;
 const norm=(n,defaultValue)=>Number.isFinite(n)?n:defaultValue;
 const duration=(p=page())=>voiceDuration(p);
 const ease=x=>{let t=clamp(x,0,1);return t*t*(3-2*t)};
@@ -610,22 +615,36 @@ function refreshMotionUI(){
  const badge=$('#camera-preset-icon'),mode=resolvedCamera(p);
  if(badge.dataset.preset!==mode){badge.dataset.preset=mode;badge.replaceChildren(uiIcon(cameraGlyphs[mode]))}
  $('#clip-duration').value=clamp(norm(p.seconds,3),1,30);$('#duration-value').value=duration(p).toFixed(1)+' 秒';
- $('#clip-time').max=duration(p);
+ const total=sequence&&sequencePlan?.[doc.active]?sequencePlan[doc.active].frames/movieFps:duration(p);
+ $('#turn-mode').value=turnMode();
+ $('#clip-time').max=total;
  $('#clip-time').value=previewT;
- $('#motion-clock').textContent=previewT.toFixed(1)+' / '+duration(p).toFixed(1)+' 秒';$('#clip-time').style.setProperty('--played',(previewT/duration(p)*100)+'%');
+ $('#motion-clock').textContent=previewT.toFixed(1)+' / '+total.toFixed(1)+' 秒';$('#clip-time').style.setProperty('--played',(previewT/total*100)+'%');
  setPlayerButton('#play-motion',playing&&!sequence?'pause':'play',playing&&!sequence?'一時停止':'このコマを再生');
  $('#exit-preview').hidden=!preview;setPlayerButton('#play-all',sequence&&playing?'stop':'series',sequence&&playing?'通し再生を停止':'通し再生');
 }
 function motionReset(withDraw=true){
- stopEditorVoices();cancelAnimationFrame(raf);playing=false;preview=false;previewT=0;sequence=false;
+ stopEditorVoices();cancelAnimationFrame(raf);playing=false;preview=false;previewT=0;sequence=false;sequencePlan=null;
  if(withDraw){refreshMotionUI();draw()}
 }
 function tick(now){
  if(!playing)return;
- previewT=Math.min(duration(),(now-startAt)/1000);draw();refreshMotionUI();
- if(previewT<duration())raf=requestAnimationFrame(tick);
- else if(sequence&&doc.active+1<doc.panels.length){doc.active++;selected=null;previewT=0;startAt=now;sync();playEditorVoices(page(),0);raf=requestAnimationFrame(tick)}
- else{stopEditorVoices();playing=false;sequence=false;refreshMotionUI()}
+ if(sequence){
+  let step=sequencePlan[doc.active],elapsed=Math.max(0,(now-startAt)/1000),advanced=false;
+  while(elapsed>=step.frames/movieFps&&doc.active+1<sequencePlan.length){
+   startAt+=step.frames/movieFps*1000;
+   step=sequencePlan[++doc.active];elapsed=Math.max(0,(now-startAt)/1000);advanced=true;
+  }
+  previewT=Math.min(step.frames/movieFps,elapsed);
+  if(advanced){selected=null;sync();playSequenceStep()}
+  else{draw();refreshMotionUI()}
+  if(elapsed<step.frames/movieFps){raf=requestAnimationFrame(tick);return}
+  previewT=(step.frames-1)/movieFps;
+ }else{
+  previewT=Math.min(duration(),(now-startAt)/1000);draw();refreshMotionUI();
+  if(previewT<duration()){raf=requestAnimationFrame(tick);return}
+ }
+ stopEditorVoices();playing=false;sequence=false;sequencePlan=null;refreshMotionUI();
 }
 function motionSetup(){
  $('#clip-duration').oninput=e=>$('#duration-value').value=Number(e.target.value).toFixed(1)+' 秒';
@@ -635,15 +654,73 @@ function motionSetup(){
   if(playing){stopEditorVoices();playing=false;cancelAnimationFrame(raf);refreshMotionUI();return}
   if(previewT>=duration())previewT=0;preview=true;playing=true;startAt=performance.now()-previewT*1000;refreshMotionUI();playEditorVoices(page(),previewT);raf=requestAnimationFrame(tick);
  };
- $('#clip-time').oninput=e=>{stopEditorVoices();playing=false;sequence=false;cancelAnimationFrame(raf);preview=true;previewT=Number(e.target.value);draw();refreshMotionUI()};
+ $('#clip-time').oninput=e=>{const t=Number(e.target.value);motionReset(false);preview=true;previewT=Math.min(t,duration());draw();refreshMotionUI()};
  $('#play-all').onclick=()=>{
   if(sequence&&playing){motionReset();return}
-  motionReset(false);sequence=true;preview=true;playing=true;doc.active=0;selected=null;startAt=performance.now();sync();playEditorVoices(page(),0);raf=requestAnimationFrame(tick);
+  motionReset(false);sequencePlan=sequenceSteps(doc.panels,turnMode());sequence=true;preview=true;playing=true;doc.active=0;selected=null;startAt=performance.now();sync();playSequenceStep();raf=requestAnimationFrame(tick);
  };
  $('#exit-preview').onclick=()=>motionReset();
+ $('#turn-mode').onchange=e=>{const mode=e.target.value;motionReset(false);change(()=>doc.turnMode=mode)};
  movieSetup();
 }
 const movieFps=30, movieRate=48000, movieBitrate=3500000;
+// One clock and one frame plan for the editor and the offline encoder.
+const turnModes={page:'ページめくり＋SE',silent:'ページめくり（音なし）',cut:'カット'};
+const turnMode=()=>Object.hasOwn(turnModes,doc.turnMode)?doc.turnMode:'page';
+const turnLength=9; // 0.30 s at 30 fps.
+const turnSound='data:audio/wav;base64,'+$('#turn-sound').textContent.trim();
+const toMovieFrames=secs=>Math.max(1,Math.ceil(secs*movieFps-1e-7));
+function sequenceSteps(panels,mode){
+ return panels.map((p,i)=>{
+  const next=mode!=='cut'?panels[i+1]:null,voices=voiceSchedule(p).list;
+  const last=voices.at(-1), clips=voices.map(({r,at})=>({src:r.audio.src,at}));
+  // If the shot has a reaction, finish it before turning even after the dialogue ends.
+  const seconds=next&&last?Math.max(.65,last.at+last.r.audio.seconds+.08,kaReactionEnd(p)):duration(p);
+  const hold=toMovieFrames(seconds),frames=hold+(next?turnLength:0);
+  if(next&&mode==='page')clips.push({src:turnSound,at:hold/movieFps});
+  return {p,next,hold,frames,clips};
+ });
+}
+let turnCanvas,turnContext;
+function drawTurn(g,step,frame){
+ if(frame<step.hold||!step.next){drawMotion(g,frame/movieFps,step.p);return}
+ if(frame>=step.frames-1){drawMotion(g,0,step.next);return}
+ if(!turnCanvas){turnCanvas=mk('canvas');turnCanvas.width=turnCanvas.height=720;turnContext=turnCanvas.getContext('2d')}
+ const w=720,h=720, u=(frame-step.hold+1)/turnLength;
+ const progress=u*u*(3-2*u), x=w*(1-progress), bend=43*Math.sin(Math.PI*u);
+ const edge=(delta)=>{g.moveTo(x+bend+delta,0);g.quadraticCurveTo(x-bend+delta,h*.52,x+bend*.32+delta,h)};
+ drawMotion(g,0,step.next);
+ drawMotion(turnContext,(step.hold-1)/movieFps,step.p);
+ g.save();
+ const shadow=g.createLinearGradient(x-bend-1,0,x+bend+56,0);
+ shadow.addColorStop(0,'rgba(24,16,33,.30)');shadow.addColorStop(1,'rgba(24,16,33,0)');
+ g.fillStyle=shadow;g.fillRect(x-bend-1,0,bend*2+57,h);
+ g.beginPath();edge(0);g.lineTo(0,h);g.lineTo(0,0);g.closePath();g.clip();
+ g.drawImage(turnCanvas,0,0);
+ const crease=g.createLinearGradient(x-bend-36,0,x+bend+1,0);
+ crease.addColorStop(0,'rgba(45,29,51,0)');crease.addColorStop(.72,'rgba(89,56,74,.19)');crease.addColorStop(1,'rgba(255,245,228,.50)');
+ g.fillStyle=crease;g.fillRect(x-bend-36,0,bend*2+37,h);
+ g.restore();
+ g.save();g.beginPath();edge(0);g.lineWidth=1.3;g.strokeStyle='rgba(255,245,230,.7)';g.stroke();g.restore();
+}
+function preparePanel(p){
+ if(!p)return Promise.resolve();
+ const images=p.layers.filter(l=>l.kind==='image'&&l.visible).map(l=>getImage(doc.assets[l.asset])?.decode());
+ return Promise.all([...images,kaReactionPrepare(p)]);
+}
+function playSequenceStep(){
+ const step=sequencePlan?.[doc.active];if(!step)return;
+ stopEditorVoices();
+ const stamp=editorEpoch;
+ playVoiceList(step.clips,editorNodes,()=>stamp===editorEpoch&&playing&&sequence,
+  ()=>Math.max(0,(performance.now()-startAt)/1000)).catch(()=>status('通し再生の音声を再生できませんでした'));
+ const upcoming=sequencePlan[doc.active+1];
+ if(upcoming){
+  preparePanel(upcoming.p).catch(()=>{});
+  if(upcoming.clips.length)for(const {src} of upcoming.clips)try{voiceDecode(src).catch(()=>{})}catch{}
+ }
+}
+
 const movieFormats={square:720,vertical:1280};
 let movieJob=null;
 const movieLibs=new Map();
@@ -667,16 +744,15 @@ function movieLoadLibrary(id){
 function movieSelection(){
  const single=$('#movie-scope').value==='panel';
  return {single,first:single?doc.active+1:1,panels:single?[page()]:doc.panels,
-  height:movieFormats[$('#movie-size').value]||720,format:$('#movie-format').value};
+  height:movieFormats[$('#movie-size').value]||720,format:$('#movie-format').value,mode:single?'cut':turnMode()};
 }
-const movieFrames=p=>Math.max(1,Math.ceil(duration(p)*movieFps-1e-7));
 function movieSettings(){
  const webm=$('#movie-format').value==='webm', scopes=$('#movie-scope'),sizes=$('#movie-size');
  if(webm){scopes.value='panel';sizes.value='square'}
  scopes.disabled=sizes.disabled=webm||Boolean(movieJob);
- const {panels,first,single}=movieSelection(),secs=panels.reduce((n,p)=>n+movieFrames(p),0)/movieFps;
+ const {panels,first,single,mode}=movieSelection(),steps=sequenceSteps(panels,mode),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
  const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0);
- $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':'音声なし');
+ $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':mode==='page'&&panels.length>1?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'');
 }
 function movieSetup(){
  const dialog=$('#movie-dialog');
@@ -701,18 +777,18 @@ function movieSetup(){
   exportMp4(options);
  };
 }
-async function movieMix(voices,frames){
+async function movieMix(clips,frames){
  const length=frames*(movieRate/movieFps), c=new OfflineAudioContext(2,length,movieRate);
- if(!voices.length)return c.createBuffer(2,length,movieRate);
- for(const {r,at} of voices){
-  const buffer=await voiceDecode(r.audio.src,c), node=c.createBufferSource();
+ if(!clips.length)return c.createBuffer(2,length,movieRate);
+ for(const {src,at} of clips){
+  const buffer=await voiceDecode(src,c), node=c.createBufferSource();
   node.buffer=buffer;node.connect(c.destination);node.start(at);
  }
  return await c.startRendering();
 }
 async function exportMp4(options){
  const feedback=$('#movie-feedback'),progress=$('#movie-progress'),start=$('#movie-start'),close=$('#movie-close'),format=$('#movie-format');
- const frames=options.panels.map(movieFrames),total=frames.reduce((n,v)=>n+v,0);
+ const steps=sequenceSteps(options.panels.map(clone),options.mode),total=steps.reduce((n,v)=>n+v.frames,0);
  if(total>5*60*movieFps){feedback.textContent='ブラウザでのMP4書き出しは5分までです。コマを分けて書き出してください。';return}
  if(!globalThis.VideoEncoder||!globalThis.DecompressionStream){
   feedback.textContent='このブラウザーではMP4を作成できません。Chrome・Edgeで開くか、WebMを選んでください。';return
@@ -720,7 +796,7 @@ async function exportMp4(options){
  const contextDoc=doc, name=doc.title, job=movieJob={cancelled:false};
  const check=()=>{if(job.cancelled||doc!==contextDoc)throw Error('書き出しを中止しました')};
  const filename=name+(options.single?'_'+String(options.first).padStart(2,'0'):'')+'.mp4';
- const panels=options.panels.map(clone),voice=panels.map(p=>voiceSchedule(p).list),hasVoice=voice.some(v=>v.length);
+ const hasAudio=steps.some(step=>step.clips.length);
  recording=true;start.disabled=format.disabled=true;close.textContent='中止';movieSettings();
  progress.hidden=false;progress.value=0;feedback.textContent='書き出しを準備しています…';
  let output;
@@ -734,7 +810,7 @@ async function exportMp4(options){
    throw Error('この環境ではH.264のMP4を作成できません。Chrome・Edgeの別環境かWebMをお試しください。');
   }
   const audioConfig={numberOfChannels:2,sampleRate:movieRate,bitrate:128000};
-  if(hasVoice&&!await B.canEncodeAudio('aac',audioConfig)){
+  if(hasAudio&&!await B.canEncodeAudio('aac',audioConfig)){
    await movieLoadLibrary('movie-aac');globalThis.MediabunnyAacEncoder.registerAacEncoder();
    if(!await B.canEncodeAudio('aac',audioConfig))throw Error('この環境ではMP4の音声を作成できません。WebMをお試しください。');
   }
@@ -742,22 +818,19 @@ async function exportMp4(options){
   const target=new B.BufferTarget();
   output=new B.Output({format:new B.Mp4OutputFormat({fastStart:'in-memory'}),target});
   const v=new B.CanvasSource(targetCanvas,{codec:'avc',bitrate:movieBitrate,latencyMode:'quality'});
-  const audio=hasVoice?new B.AudioBufferSource({codec:'aac',bitrate:128000}):null;
+  const audio=hasAudio?new B.AudioBufferSource({codec:'aac',bitrate:128000}):null;
   output.addVideoTrack(v,{frameRate:movieFps});if(audio)output.addAudioTrack(audio);
   await output.start();
   let tick=0;
   out.fillStyle='#101018';out.fillRect(0,0,w,height);
-  for(const [i,p] of panels.entries()){
+  for(const [i,step] of steps.entries()){
    check();
-   feedback.textContent='コマ '+(i+options.first)+' を処理中（'+(i+1)+' / '+panels.length+'）';
-   for(const layer of p.layers.filter(l=>l.kind==='image'&&l.visible)){
-    const image=getImage(doc.assets[layer.asset]);if(image)await image.decode();
-   }
-   await kaReactionPrepare(p);
-   const mixed=audio?await movieMix(voice[i],frames[i]):null;check();
-   for(let f=0;f<frames[i];f++,tick++){
+   feedback.textContent='コマ '+(i+options.first)+' を処理中（'+(i+1)+' / '+steps.length+'）';
+   await preparePanel(step.p);await preparePanel(step.next);
+   const mixed=audio?await movieMix(step.clips,step.frames):null;check();
+   for(let f=0;f<step.frames;f++,tick++){
     check();
-    drawMotion(g,f/movieFps,p);
+    drawTurn(g,step,f);
     out.drawImage(panelCanvas,0,(height-w)/2);
     await v.add(tick/movieFps,1/movieFps,{keyFrame:f===0||tick%60===0});
     if(tick%8===0){progress.value=.96*(tick+1)/total;await new Promise(r=>setTimeout(r,0))}
@@ -988,7 +1061,7 @@ function stopBoardVoices(){boardEpoch++;voiceStop(boardNodes)}
 async function playVoiceList(list,nodes,current,offset=0){
  if(!list.length)return;
  const c=voiceAudioContext();await c.resume();
- const buffers=await Promise.all(list.map(x=>voiceDecode(x.r.audio.src,c)));
+ const buffers=await Promise.all(list.map(x=>voiceDecode(x.src??x.r.audio.src,c)));
  if(!current())return;
  const elapsed=typeof offset==='function'?offset():offset,now=c.currentTime;
  list.forEach(({at},i)=>{

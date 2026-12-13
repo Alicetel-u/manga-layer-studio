@@ -290,3 +290,4 @@ textarea{overscroll-behavior:contain}
 #movie-progress{width:100%;height:8px;accent-color:var(--warm)}
 .movie-notices,.movie-notices a{color:var(--sub);font-size:11px}
 .movie-notices{margin-top:12px}
+#turn-mode{min-width:0;max-width:100%;font-size:12px;padding:5px 8px;border-radius:8px;color:var(--txt);background:var(--card);border:1px solid var(--line)}
