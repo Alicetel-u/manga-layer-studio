@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "canvas": [
+    720,
+    720
+  ],
+  "panels": [
+    {
+      "panel": 1,
+      "layers": [
+        {
+          "file": "background.png",
+          "role": "background",
+          "name": "窓辺の背景",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "file": "character.png",
+          "role": "character",
+          "name": "夜ふかしの子",
+          "x": 218,
+          "y": 172
+        },
+        {
+          "file": "prop.png",
+          "role": "prop",
+          "name": "ランタンと火の粉",
+          "x": 58,
+          "y": 281
+        },
+        {
+          "file": "bubble.png",
+          "role": "bubble",
+          "name": "吹き出し",
+          "x": 386,
+          "y": 57
+        }
+      ]
+    },
+    {
+      "panel": 2,
+      "layers": [
+        {
+          "file": "background.png",
+          "role": "background",
+          "name": "窓辺の背景",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "file": "character.png",
+          "role": "character",
+          "name": "夜ふかしの子",
+          "x": 218,
+          "y": 172
+        },
+        {
+          "file": "prop.png",
+          "role": "prop",
+          "name": "ランタンと火の粉",
+          "x": 58,
+          "y": 281
+        },
+        {
+          "file": "bubble.png",
+          "role": "bubble",
+          "name": "吹き出し",
+          "x": 386,
+          "y": 57
+        }
+      ]
+    }
+  ]
+}

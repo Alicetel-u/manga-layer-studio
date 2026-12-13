@@ -308,3 +308,10 @@ textarea{overscroll-behavior:contain}
 #panel-strip.receives-files .strip-drop-hint{color:#eee5ff}
 #import-panels{color:#eee4ff;background:#332c49;border-color:#524568}
 @media(max-width:760px){.strip-header>.strip-actions{justify-content:flex-end;flex-wrap:wrap}}
+
+#split-dialog{width:min(525px,calc(100% - 24px));padding:20px;border-radius:16px;color:var(--txt);background:#202126}
+#split-dialog h2{font-size:20px;margin:0 0 10px}
+#split-drop{display:grid;justify-items:center;gap:6px;padding:18px;border:1px dashed var(--line);border-radius:10px;background:var(--card)}
+#split-drop.receives-files{border-color:var(--purple);background:#29253d}
+#split-summary{max-height:180px;overflow:auto;padding-left:24px}
+#split-summary:empty,#split-feedback:empty{display:none}

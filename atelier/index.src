@@ -13,7 +13,7 @@
 </section>
 
 <div class="section-head"><h2>文字スタンプ</h2></div><div id="stamps" class="stamps"></div></aside>
-<section class="center"><div class="panel-strip" id="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button type="button" id="import-panels" title="複数の画像をファイル名の順に1枚ずつコマにします">画像からコマ追加</button><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div><span class="strip-drop-hint">画像をここにドロップすると1枚ずつコマに</span></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
+<section class="center"><div class="panel-strip" id="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button type="button" id="split-open" aria-haspopup="dialog">分解PNGを戻す</button><button type="button" id="import-panels" title="複数の画像をファイル名の順に1枚ずつコマにします">画像からコマ追加</button><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div><span class="strip-drop-hint">画像をここにドロップすると1枚ずつコマに</span></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
 
 <div class="workspace"><div class="paper"><canvas id="canvas" width="720" height="720" aria-label="漫画コマのキャンバス"></canvas></div></div>
 <div class="motionbar player" aria-label="プレビューの再生">
@@ -94,6 +94,14 @@
   </section>
  </div>
  <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
+</dialog>
+<dialog id="split-dialog" aria-labelledby="split-title">
+ <h2 id="split-title">分解PNGを戻す</h2>
+ <p class="muted">配置JSONと、分解したPNGをまとめて選びます。元絵は非表示で残し、セリフ音声や尺は変えません。</p>
+ <div id="split-drop"><button type="button" id="split-choose">JSON・PNGを選ぶ</button><span class="muted">ここにドロップでもOK</span></div>
+ <input type="file" id="split-files" multiple accept=".json,.png,application/json,image/png" hidden>
+ <ul id="split-summary"></ul><p id="split-feedback" role="status"></p>
+ <div class="dialog-actions"><button type="button" id="split-close">閉じる</button><button type="button" id="split-apply" class="main" disabled>コマに配置する</button></div>
 </dialog>
 <dialog id="bgm-dialog" aria-labelledby="bgm-title">
  <h2 id="bgm-title">BGM</h2>

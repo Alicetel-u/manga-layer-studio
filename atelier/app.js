@@ -444,6 +444,168 @@ function setupPanelImport(){
  window.addEventListener('drop',e=>{if(isFileDrop(e))e.preventDefault()});
 }
 
+const splitRoles={background:0,character:20,prop:30,bubble:100,effect:110,other:25};
+const splitDepths={'背景':'背景','中景':'中景','前景':'前景',middle:'中景',foreground:'前景',background:'背景'};
+let splitBusy=false,splitDraft=null;
+const splitSay=s=>$('#split-feedback').textContent=s;
+const splitBasename=s=>typeof s==='string'&&s.length>0&&s.length<=160&&!/[\\/:\x00-\x1f]/.test(s);
+function splitNumber(v,lo,hi,label,defaultValue){
+ const n=v??defaultValue;
+ if(!Number.isFinite(n)||n<lo||n>hi)throw Error(label+'が範囲外です');
+ return n;
+}
+function parseSplitManifest(raw,active){
+ if(!raw||raw.version!==1)throw Error('配置JSONの version は1にしてください');
+ const panels=Array.isArray(raw.panels)?raw.panels:[{...raw,panel:raw.panel??active+1}];
+ if(!panels.length||panels.length>60)throw Error('配置JSONには1〜60コマを指定してください');
+ const seen=new Set();
+ return panels.map(entry=>{
+  if(!entry||!Number.isInteger(entry.panel)||!doc.panels[entry.panel-1]||seen.has(entry.panel))throw Error('対象のコマ番号が存在しないか、重複しています');
+  seen.add(entry.panel);
+  const canvas=entry.canvas??raw.canvas;
+  if(!Array.isArray(canvas)||canvas.length!==2||!Number.isInteger(canvas[0])||canvas[0]<20||canvas[0]>4096||canvas[0]!==canvas[1])throw Error('コマ '+entry.panel+' の原稿サイズは正方形（canvas）で指定してください');
+  if(!Array.isArray(entry.layers)||!entry.layers.length||entry.layers.length>64)throw Error('コマ '+entry.panel+' の分解PNGは1〜64枚までです');
+  if(entry.source!==undefined&&!splitBasename(entry.source))throw Error('source には元コマ画像のファイル名を指定してください');
+  const layers=entry.layers.map((l,i)=>{
+   const role=l?.role??'other';
+   if(!l||!splitBasename(l.file)||!/\.png$/i.test(l.file)||!Object.hasOwn(splitRoles,role))throw Error('コマ '+entry.panel+' に無効なPNG名または種類があります');
+   const name=typeof l.name==='string'&&l.name.trim()?l.name.trim().slice(0,80):l.file;
+   return {...l,name,role,i,key:l.file.normalize('NFC')};
+  });
+  if(layers.filter(l=>l.role==='background').length!==1)throw Error('コマ '+entry.panel+' に背景PNGを1枚指定してください');
+  const panel=doc.panels[entry.panel-1];
+  if(entry.source!==undefined&&!panel.layers.some(l=>l.kind==='image'&&!l.kaExtracted&&doc.assets[l.asset]?.name.normalize('NFC')===entry.source.normalize('NFC')))throw Error('コマ '+entry.panel+' の元絵が source と一致しません');
+  return {number:entry.panel,panel,size:canvas[0],source:entry.source,layers};
+ });
+}
+async function splitReadPng(file){
+ if(!file||file.size<25||file.size>12e6)throw Error((file?.name||'分解素材')+'：12MB以下のPNGを選んでください');
+ const header=new DataView(await file.slice(0,24).arrayBuffer());
+ const w=header.getUint32(16),h=header.getUint32(20);
+ if(header.getUint32(0)!==0x89504e47||header.getUint32(4)!==0x0d0a1a0a||header.getUint32(12)!==0x49484452||
+    !w||!h||w>4096||h>4096||w*h>17e6)throw Error(file.name+'：PNG形式または画像サイズを確認してください');
+ let im;
+ try{
+  im=await createImageBitmap(file);
+  const c=mk('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);
+  const data=g.getImageData(0,0,w,h).data;
+  let min=255,max=0;
+  for(let k=3;k<data.length;k+=4){const a=data[k];min=Math.min(a,min);max=Math.max(a,max);if(!min&&max===255)break}
+  c.width=c.height=1;
+  const src=(await readURL(file)).replace(/^data:[^,]*,/,'data:image/png;base64,');
+  return {src,w,h,min,max};
+ }catch{throw Error(file.name+' を読み込めませんでした')}finally{im?.close()}
+}
+function newSplitLayer(info,a,size){
+ const fw=info.role==='bubble'||info.role==='effect', bg=info.role==='background';
+ if(bg?a.min!==255:(a.min!==0||a.max===0))throw Error(info.file+(bg?'：背景には穴のない不透明な画像を指定してください':'：透明な余白と見える絵があるPNGを指定してください'));
+ if((a.w!==size||a.h!==size)&&(!Number.isFinite(info.x)||!Number.isFinite(info.y)))throw Error(info.file+'：切り抜きPNGには左上の x と y が必要です');
+ const scale=splitNumber(info.scale,.05,8,'拡大率',1),
+  x=splitNumber(info.x,-size,size*2,'x座標',0),y=splitNumber(info.y,-size,size*2,'y座標',0),
+  angle=splitNumber(info.rotation,-360,360,'回転',0),opacity=splitNumber(info.opacity,0,1,'透明度',1),
+  ratio=720/size,w=a.w*ratio*scale,h=a.h*ratio*scale,lx=x*ratio,ly=y*ratio;
+ if(bg&&(angle!==0||opacity!==1||lx>0||ly>0||lx+w<720-.001||ly+h<720-.001||info.visible===false))throw Error(info.file+'：背景はコマ全体が隠れる位置と大きさにしてください');
+ if(info.visible!==undefined&&typeof info.visible!=='boolean')throw Error(info.file+'：visible は true または false です');
+ const preset=info.motion??'auto';
+ if(!Object.hasOwn(OBJ,preset))throw Error(info.file+'：モーションの指定が不正です');
+ let depth=bg?'背景':fw?'画面固定':info.role==='prop'?'前景':'中景';
+ if(!bg&&!fw){
+  if(typeof info.depth==='string'&&Object.hasOwn(splitDepths,info.depth)&&splitDepths[info.depth]!=='背景')depth=splitDepths[info.depth];
+  else if(Number.isFinite(info.depth))depth=splitNumber(info.depth,0,1,'奥行き')>=.65?'前景':'中景';
+  else if(info.depth!==undefined)throw Error(info.file+'：奥行きの指定が不正です');
+ }
+ return {id:uid(),kind:'image',name:info.name,asset:a.id,x:lx+w/2,y:ly+h/2,w,h,angle,opacity,
+  depth,visible:info.visible!==false,layout:'original',motion:bg||fw?'none':preset,kaExtracted:true,
+  ...(info.motionAt!==undefined?{motionAt:splitNumber(info.motionAt,0,.9,'開始位置')}:{}),
+  ...(info.motionStrength!==undefined?{motionStrength:splitNumber(info.motionStrength,25,160,'動きの強さ')}:{} )};
+}
+function splitOriginalLayers(info){
+ const original=info.panel.layers.filter(l=>!l.kaExtracted),art=original.filter(l=>l.kind==='image'&&!l.noeReaction&&l.visible);
+ const candidates=info.source?art.filter(l=>doc.assets[l.asset]?.name.normalize('NFC')===info.source.normalize('NFC')):
+  art.filter(l=>l.layout==='original'&&l.depth==='画面固定'&&Math.abs(l.x-360)<.01&&Math.abs(l.y-360)<.01&&Math.max(l.w,l.h)>=719.99);
+ if(candidates.length>1)throw Error('コマ '+info.number+'：元絵の候補が複数あります。残す画像を非表示にしてから取り込んでください');
+ let flat=candidates[0];
+ const replaceOld=info.panel.layers.some(l=>l.kaExtracted);
+ if(!info.source&&!replaceOld&&!flat&&art.length===1)flat=art[0];
+ if(!info.source&&!replaceOld&&!flat&&art.length>1)throw Error('コマ '+info.number+'：元絵を特定できません。配置JSONの source に元絵のファイル名を指定してください');
+ return original.map(l=>l===flat?{...l,visible:false}:l);
+}
+async function stageSplit(files){
+ if(splitBusy||!files.length)return;
+ const dialog=$('#split-dialog'),origin=doc;
+ splitBusy=true;splitDraft=null;$('#split-apply').disabled=true;$('#split-choose').disabled=true;$('#split-summary').replaceChildren();
+ try{
+  const jsons=files.filter(f=>/\.json$/i.test(f.name));
+  if(jsons.length!==1||jsons[0].size>1e6)throw Error('配置JSONを1個、分解したPNGと一緒に選んでください');
+  const filenames=new Map();
+  for(const f of files.filter(f=>/\.png$/i.test(f.name))){
+   const key=f.name.normalize('NFC');
+   if(filenames.has(key))throw Error('同じファイル名のPNGがあります：'+f.name);
+   filenames.set(key,f);
+  }
+  let raw;
+  try{raw=JSON.parse((await jsons[0].text()).replace(/^\uFEFF/,''))}catch{throw Error('配置JSONを読み込めませんでした')}
+  const infos=parseSplitManifest(raw,doc.active), pending=infos.reduce((n,p)=>n+p.layers.length,0);
+  if(pending>200)throw Error('一度の取り込みは分解レイヤー200枚までです');
+  const needed=new Set(infos.flatMap(p=>p.layers.map(l=>l.key)));
+  let bytes=0;
+  for(const key of needed){if(!filenames.has(key))throw Error('選んだファイルに '+key+' がありません');bytes+=filenames.get(key).size}
+  if(Math.ceil(bytes/3)*4>80e6)throw Error('分解素材だけで作品のサイズ上限を超えます');
+  const assets={...doc.assets},panels=[...doc.panels],oldAssets=new Set(),cache=new Map();
+  let done=0,newBytes=0;
+  for(const info of infos){
+   const layerData=[];
+   for(const spec of info.layers){
+    splitSay('分解素材を確認中… '+(++done)+' / '+pending);
+    if(!cache.has(spec.key))cache.set(spec.key,await splitReadPng(filenames.get(spec.key)));
+    const png=cache.get(spec.key),a={id:uid(),src:png.src,w:png.w,h:png.h,name:spec.name,home:info.panel.panelId,role:spec.role==='background'?'background':'object'};
+    newBytes+=a.src.length;
+    if(newBytes>80e6)throw Error('分解素材だけで作品のサイズ上限を超えます');
+    const layer=newSplitLayer(spec,{...png,id:a.id},info.size);
+    okayLayer(layer,{[a.id]:a},new Set());
+    const band=spec.role==='background'?0:spec.role==='bubble'||spec.role==='effect'?2:1;
+    layerData.push({layer,band,z:splitNumber(spec.z,-10000,10000,'前後の順番',splitRoles[spec.role]),i:spec.i});
+    assets[a.id]=a;
+   }
+   layerData.sort((a,b)=>a.band-b.band||a.z-b.z||a.i-b.i);
+   for(const l of info.panel.layers)if(l.kaExtracted)oldAssets.add(l.asset);
+   const remove=new Set(info.panel.layers.filter(l=>l.kaExtracted).map(l=>l.asset));
+   const imported=layerData.map(d=>d.layer),kept=splitOriginalLayers(info);
+   const layers=[...imported,...kept];
+   panels[info.number-1]={...info.panel,layers,assetIds:[...new Set([...(info.panel.assetIds||[]).filter(id=>!remove.has(id)),...layers.filter(l=>l.kind==='image').map(l=>l.asset)])]};
+  }
+  const inUse=new Set(panels.flatMap(p=>[...panelAssets(p)]));
+  for(const id of oldAssets)if(!inUse.has(id)&&!Object.hasOwn(sessionFavorites,id))delete assets[id];
+  if(doc!==origin||!dialog.open||recording)throw Error('取り込みを中止しました');
+  const draft={...doc,assets,panels,active:infos[0].number-1};
+  validate(draft);
+  if(new Blob([JSON.stringify(draft)]).size>80e6)throw Error('作品のサイズ上限（80MB）を超えます');
+  splitDraft={origin,draft,infos};
+  $('#split-summary').append(...infos.map(i=>mk('li','コマ '+String(i.number).padStart(2,'0')+'：'+i.layers.length+' レイヤー')));
+  $('#split-apply').disabled=false;splitSay('位置と透過を確認しました。適用するコマを確認してください。');
+ }catch(e){if(dialog.open)splitSay(e.message||'分解素材を取り込めませんでした')}
+ finally{splitBusy=false;$('#split-choose').disabled=false}
+}
+function setupSplitImport(){
+ const dialog=$('#split-dialog'),input=$('#split-files');
+ $('#split-open').onclick=()=>{
+  if(recording||importingPanels||importingMaterials||splitBusy){status('処理が終わってから分解PNGを取り込んでください');return}
+  motionReset();splitDraft=null;$('#split-summary').replaceChildren();$('#split-apply').disabled=true;splitSay('');dialog.showModal();
+ };
+ $('#split-choose').onclick=()=>input.click();
+ input.onchange=e=>{const files=Array.from(e.target.files);e.target.value='';stageSplit(files)};
+ fileDropZone($('#split-drop'),stageSplit);
+ $('#split-close').onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{splitDraft=null});
+ $('#split-apply').onclick=()=>{
+  if(!splitDraft||doc!==splitDraft.origin||recording)return;
+  const {draft,infos}=splitDraft;
+  motionReset(false);change(()=>{Object.assign(doc,{assets:draft.assets,panels:draft.panels,active:draft.active});selected=null},infos.length+'コマに分解PNGを配置しました');
+  dialog.close();
+ };
+}
+
 function favorite(){
  const l=find();if(!l||l.kind!=='image')return;
  const a=doc.assets[l.asset];
@@ -1776,4 +1938,4 @@ function aiVoiceSetup(){
  };
 }
 
-validate(doc);setupPanelImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();
+validate(doc);setupPanelImport();setupSplitImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();
