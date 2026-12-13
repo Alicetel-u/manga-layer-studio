@@ -9,3 +9,6 @@ exports/
 .write.lock
 .render-*/
 *.local.json
+
+# Local Irodori settings
+/atelier/voices.json

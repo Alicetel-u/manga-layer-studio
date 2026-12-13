@@ -1,17 +1,90 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>コマアトリエ｜漫画エディター</title><style>__CSS__</style></head><body>
-<header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong><small>MANGA MOTION / COMIC EDITOR</small></div></div><div class="doc"><span>作品</span><input id="title" aria-label="作品名" maxlength="70"></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button class="main" id="export">PNGを書き出す ↗</button></nav></header>
+<header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong></div></div><div class="doc"><span>作品</span><input id="title" aria-label="作品名" maxlength="70"></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button type="button" id="voice-open" aria-haspopup="dialog">音声編集</button><button class="main" id="export">PNGを書き出す</button></nav></header>
 <main>
-<aside class="left"><div class="eyebrow">01 / MATERIALS</div><h1>素材箱</h1><p>押すとコマに追加。<br>ドラッグなら好きな場所に。</p>
+<aside class="left"><h1>素材箱</h1>
 <button class="drop" id="add-image"><b>＋ 画像を取り込む</b><small>透過PNG・JPG・WebP</small></button>
-<button class="aligned" id="aligned-import">＋ 配置付きPNGを重ねる</button><div class="section-head"><h2>画像素材</h2><select id="filter" aria-label="素材を絞る"><option>すべて</option><option>背景</option><option>キャラ・小物</option></select></div><div id="assets" class="assets"></div>
+<button class="aligned" id="aligned-import">＋ 配置付きPNGを重ねる</button><div class="section-head"><h2>画像素材</h2><select id="filter" aria-label="素材を絞る"><option>すべて</option><option>背景</option><option>キャラ・小物</option></select></div><div class="asset-tabs" aria-label="素材の範囲"><button id="assets-here" aria-pressed="true">このコマ</button><button id="assets-all" aria-pressed="false">すべて</button></div><div id="assets"></div>
 <div class="section-head"><h2>文字スタンプ</h2></div><div id="stamps" class="stamps"></div></aside>
-<section class="center"><div class="stage-top"><div><div class="eyebrow">02 / CANVAS</div><h2 id="panel-title">コマ 01</h2></div><div class="pill">正方形 <span>720 × 720</span></div></div>
-<div class="quick"><button id="speech">＋ セリフ</button><button id="effect">＋ 漫画文字</button><span>選んで動かすだけ</span></div>
+<section class="center"><div class="panel-strip"><div class="strip-header"><div><h2>コマ一覧</h2><span id="panel-count"></span></div><div class="strip-actions"><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></div><div id="panels" aria-label="コマ一覧"></div></div><div class="stage-top sr-only"><div><h2 id="panel-title">コマ 01</h2></div></div>
+
 <div class="workspace"><div class="paper"><canvas id="canvas" width="720" height="720" aria-label="漫画コマのキャンバス"></canvas></div></div>
-<div class="motionbar" aria-label="モーション"><label>カメラ <select id="camera-preset" aria-label="カメラプリセット"></select></label><div class="motion-clock"><button id="play-motion">▶ 動きを見る</button><span id="motion-note"></span></div><input type="range" id="clip-time" min="0" max="3" value="0" step=".02" aria-label="再生位置"><span id="motion-clock"></span><button id="exit-preview" hidden>配置編集に戻る</button><details><summary>動画設定</summary><div class="motion-more"><label>コマの尺（秒）<input id="clip-duration" type="number" min="1" max="30" step=".1"></label><label>カメラの強さ（％）<input id="cam-strength" type="number" min="25" max="160" step="5"></label><button id="export-motion">このコマをWebM保存</button></div></details></div><div class="timeline"><div id="panels"></div><button id="duplicate" title="今のコマを複製">⧉ 複製</button><button id="new">＋ 新しいコマ</button></div></section>
-<aside class="right"><div class="eyebrow">03 / EDIT</div><h1>編集</h1><div id="selection"></div><div class="section-head"><h2>レイヤー</h2><span class="muted">上が手前</span></div><div id="layers"></div><details class="agent"><summary>AIの修正案を適用 <span>▸</span></summary><p>AIが作った修正JSONを貼り付け。適用後も「戻す」で取り消せます。</p><button id="agent">修正案を貼る</button><button id="context">AIに渡す情報をコピー</button></details></aside>
-</main><footer><span id="status" role="status">準備完了</span><span>画像はPC内だけで処理・通信なし</span></footer>
+<div class="motionbar player" aria-label="プレビューの再生">
+ <div class="player-top"><div class="player-buttons"><button id="play-motion" class="main">▶ このコマを再生</button><button id="play-all" class="series-play">▶ 通し再生</button><button id="exit-preview" hidden>編集に戻る</button></div><span id="motion-clock" aria-label="再生時間"></span></div>
+ <input type="range" id="clip-time" min="0" max="3" value="0" step=".02" aria-label="再生位置">
+ <div class="player-settings"><button type="button" id="camera-open" aria-haspopup="dialog">
+  <span class="camera-emblem" aria-hidden="true"></span>
+  <strong class="camera-entry-title">カメラワーク</strong>
+  <span class="camera-entry-state"><span id="camera-preset-icon" aria-hidden="true"></span><span id="camera-summary"></span></span>
+  <span class="camera-entry-arrow" aria-hidden="true"></span>
+ </button><details><summary>尺・書き出し</summary><div class="motion-more"><label class="slider-field"><span class="slider-caption">コマの尺<output id="duration-value"></output></span><input id="clip-duration" type="range" min="1" max="30" step=".1"></label><button id="export-motion">このコマをWebM保存</button></div></details></div>
+</div></section>
+<aside class="right"><h1>編集</h1><div id="selection"></div><div class="section-head"><h2>レイヤー</h2><span class="muted">上が手前・下が奥</span></div><div id="layers"></div><details class="agent"><summary>AIの修正案を適用 <span aria-hidden="true">▸</span></summary><p>AIが作った修正JSONを貼り付け。適用後も「戻す」で取り消せます。</p><button id="agent">修正案を貼る</button><button id="context">AIに渡す情報をコピー</button></details></aside>
+</main><footer><span id="status" role="status">準備完了</span><span>画像・音声はPC内で処理</span></footer>
 <input type="file" id="image-file" multiple accept="image/png,image/jpeg,image/webp" hidden><input type="file" id="aligned-file" multiple accept="image/png" hidden><input type="file" id="project-file" accept=".json,application/json" hidden>
-<dialog id="agent-dialog"><form method="dialog"><h2>AIの修正案を適用</h2><p>対象と変更内容を確認してから適用します。</p><textarea id="patch" placeholder='{"ops":[{"op":"update","layerId":"…","set":{"x":360}}]}'></textarea><div id="patch-result" role="status"></div><div class="dialog-actions"><button value="cancel">閉じる</button><button type="button" id="patch-check">内容を確認</button><button type="button" class="main" id="patch-apply" disabled>適用する</button></div></form></dialog>
-<dialog id="context-dialog"><form method="dialog"><h2>AIに渡す情報</h2><p>この内容をコピーして、直したいことと一緒にAIへ渡してください。</p><textarea id="context-text" readonly></textarea><div class="dialog-actions"><button>閉じる</button></div></form></dialog>
+<dialog id="agent-dialog"><form method="dialog"><h2>AIの修正案を適用</h2><p>対象と変更内容を確認してから適用します。</p><textarea id="patch" aria-label="修正JSON" placeholder='{"ops":[{"op":"update","layerId":"…","set":{"x":360}}]}'></textarea><div id="patch-result" role="status"></div><div class="dialog-actions"><button value="cancel">閉じる</button><button type="button" id="patch-check">内容を確認</button><button type="button" class="main" id="patch-apply" disabled>適用する</button></div></form></dialog>
+<dialog id="context-dialog"><form method="dialog"><h2>AIに渡す情報</h2><p>この内容をコピーして、直したいことと一緒にAIへ渡してください。</p><textarea id="context-text" aria-label="コピーする情報" readonly></textarea><div class="dialog-actions"><button>閉じる</button></div></form></dialog>
+<dialog id="camera-dialog" aria-labelledby="camera-title">
+ <div class="camera-top"><div><h2 id="camera-title">カメラワーク</h2><span id="camera-panel" class="muted"></span></div><button id="camera-close" type="button" aria-label="カメラ画面を閉じる">閉じる</button></div>
+ <div class="camera-body">
+  <section class="camera-view" aria-label="カメラのプレビュー">
+   <div class="camera-screen"><canvas id="camera-preview" width="720" height="720" aria-label="選んだカメラワークのプレビュー"></canvas></div>
+   <div class="camera-transport"><button type="button" id="camera-play" class="main">再生</button><input type="range" id="camera-time" min="0" step=".02" value="0" aria-label="カメラの再生位置"><output id="camera-clock"></output></div>
+   <label class="camera-check"><input type="checkbox" id="camera-with-motion">レイヤーの動きも表示</label>
+  </section>
+  <section class="camera-options" aria-label="カメラの選択">
+   <div id="camera-choices" class="camera-choices" role="group" aria-label="カメラプリセット"></div>
+   <div class="camera-path">
+    <p id="camera-description"></p>
+    <div class="camera-compare">
+     <button id="camera-start" type="button"><canvas id="camera-first" width="144" height="144" aria-hidden="true"></canvas><span>開始</span></button>
+     <span aria-hidden="true">→</span>
+     <button id="camera-end" type="button"><canvas id="camera-last" width="144" height="144" aria-hidden="true"></canvas><span>終了</span></button>
+    </div>
+   </div>
+   <label class="slider-field"><span class="slider-caption">動きの強さ<output id="camera-level-label"></output></span><input id="camera-level" type="range" min="25" max="160" step="5" aria-label="カメラの動きの強さ"></label>
+  </section>
+ </div>
+ <div class="camera-footer"><button type="button" id="camera-cancel">キャンセル</button><button type="button" id="camera-apply" class="main">このコマに適用</button></div>
+</dialog>
+<dialog id="voice-dialog" aria-labelledby="voice-title">
+ <div class="voice-header"><div><h2 id="voice-title">音声編集</h2><div id="voice-steps" aria-label="音声編集の流れ"><span>1 セリフ</span><i>›</i><span>2 話者</span><i>›</i><span>3 音声</span></div></div><button id="voice-close" type="button">編集に戻る</button></div>
+ <div id="voice-panels" aria-label="音声を編集するコマ"></div>
+ <div class="voice-grid">
+  <section class="voice-art" aria-label="漫画プレビュー">
+   <div class="voice-picture"><canvas id="voice-picture" width="720" height="720" aria-label="元の漫画コマ"></canvas><div id="voice-markers"></div></div>
+   <div class="voice-under"><span id="voice-duration"></span><button type="button" id="voice-play">このコマを試聴</button></div>
+   <div id="voice-detail" hidden><span>吹き出しの拡大</span><canvas id="voice-crop" width="300" height="106" aria-label="吹き出しの拡大"></canvas></div>
+  </section>
+  <section class="voice-sheet" aria-label="読み上げるセリフ">
+   <div class="voice-sheet-head"><h3>読み上げるセリフ</h3><button type="button" id="voice-add">＋ セリフを追加</button></div>
+   <div class="voice-ai" aria-label="漫画からセリフを読む">
+ <button id="voice-ai-toggle" type="button" class="voice-ai-launch" aria-expanded="false" aria-controls="voice-ai-detail">AIでセリフを読む</button>
+ <button id="voice-ai-in" type="button">台本を読み込む</button>
+ <div id="voice-ai-detail" hidden>
+  <p>画像をAIに渡し、返ってきた台本を読み込みます。</p>
+  <div><select id="voice-ai-scope" aria-label="AIに渡すコマ"></select><button id="voice-ai-image" type="button">コマ画像を保存</button><button id="voice-ai-copy" type="button">依頼文をコピー</button></div>
+  <textarea id="voice-ai-prompt" readonly aria-label="AIへの依頼文" hidden></textarea>
+ </div>
+</div>
+<div id="voice-rows"></div>
+   <div id="voice-editor"></div>
+   <div id="voice-cast" hidden><h4>キャラの声を登録</h4><p>音声ファイルを使うなら、まずキャラ名だけでOK。イロドリで作るときは声IDを指定。</p><form id="voice-cast-form"><label>キャラ名<input id="voice-char" maxlength="40" placeholder="例：主人公" required></label><label>イロドリの声ID <span>任意</span><input id="voice-key" maxlength="80" placeholder="例：hero"></label><button type="submit" class="main">声を登録</button><button type="button" id="voice-cast-close">閉じる</button></form><div id="voice-cast-list"></div></div>
+   <details class="voice-more"><summary>AI連携・音声設定</summary>
+    <span id="voice-connection"></span>
+    <div class="voice-tools">
+     <button type="button" id="voice-cast-open" aria-expanded="false" aria-controls="voice-cast">声の登録・変更</button>
+     <button type="button" id="voice-scan">吹き出しレイヤーを取り込む</button>
+    </div>
+    <div class="voice-tools">
+     <button id="voice-json-out" type="button">AI用の台本を書き出す</button>
+
+     <button id="voice-jobs" type="button">生成指示を書き出す</button>
+    </div>
+   </details>
+   <input type="file" id="voice-json-file" accept=".json,application/json" hidden>
+   <input type="file" id="voice-wav-file" accept=".wav,audio/wav,audio/x-wav,audio/wave" hidden>
+  </section>
+ </div>
+ <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
+</dialog>
 <script id="demo" type="application/json">__DEMO__</script><script>__JS__</script></body></html>
