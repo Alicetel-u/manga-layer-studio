@@ -65,7 +65,7 @@
  <div class="camera-footer"><button type="button" id="camera-cancel">キャンセル</button><button type="button" id="camera-apply" class="main">このコマに適用</button></div>
 </dialog>
 <dialog id="voice-dialog" aria-labelledby="voice-title">
- <div class="voice-header"><div><h2 id="voice-title">音声編集</h2><div id="voice-steps" aria-label="音声編集の流れ"><span>1 セリフ</span><i>›</i><span>2 話者</span><i>›</i><span>3 音声</span></div></div><div class="voice-view-actions"><div class="voice-view-switch" aria-label="音声編集の表示"><button type="button" id="voice-view-panel" aria-pressed="true">コマ別</button><button type="button" id="voice-view-review" aria-pressed="false">全コマ確認</button></div><button id="voice-close" type="button">編集に戻る</button></div></div>
+ <div class="voice-header"><div><h2 id="voice-title">音声編集</h2><div id="voice-steps" aria-label="音声編集の流れ"><span>1 セリフ</span><i>›</i><span>2 話者</span><i>›</i><span>3 音声</span></div></div><div class="voice-view-actions"><div class="voice-view-switch" aria-label="音声編集の表示"><button type="button" id="voice-view-panel" aria-pressed="true">セリフ</button><button type="button" id="voice-view-se" aria-pressed="false">効果音</button><button type="button" id="voice-view-review" aria-pressed="false">全コマ確認</button></div><button id="voice-close" type="button">編集に戻る</button></div></div>
  <div id="voice-single-view"><div id="voice-panels" aria-label="音声を編集するコマ"></div>
  <div class="voice-grid">
   <section class="voice-art" aria-label="漫画プレビュー">
@@ -73,7 +73,7 @@
    <div class="voice-under"><span id="voice-duration"></span><button type="button" id="voice-play">このコマを試聴</button></div>
    <div id="voice-detail" hidden><span>吹き出しの拡大</span><canvas id="voice-crop" width="300" height="106" aria-label="吹き出しの拡大"></canvas></div>
   </section>
-  <section class="voice-sheet" aria-label="読み上げるセリフ">
+  <section class="voice-sheet" id="voice-dialogue-sheet" aria-label="読み上げるセリフ">
    <div class="voice-sheet-head"><h3>読み上げるセリフ</h3><button type="button" id="voice-add">＋ セリフを追加</button></div>
    <div class="voice-ai" aria-label="漫画からセリフを読む">
  <button id="voice-ai-toggle" type="button" class="voice-ai-launch" aria-expanded="false" aria-controls="voice-ai-detail">AIでセリフを読む</button>
@@ -102,6 +102,13 @@
    </details>
    <input type="file" id="voice-json-file" accept=".json,application/json" hidden>
    <input type="file" id="voice-wav-file" accept=".wav,audio/wav,audio/x-wav,audio/wave" hidden>
+  </section>
+  <section class="voice-se" id="voice-se" aria-labelledby="voice-se-title" hidden>
+   <h3 id="voice-se-title">このコマの効果音</h3>
+   <p class="voice-se-note">タイミングごとに効果音を選べます。「試聴」は効果音だけ鳴ります。</p>
+   <div class="voice-se-cues" id="voice-se-cues"></div>
+   <p class="muted" id="voice-se-wait" hidden>「セリフのあと」は確定済みの音声が入ると鳴ります。</p>
+   <details class="voice-se-credits"><summary>効果音の出典・ライセンス</summary><ul id="voice-se-credits"></ul></details>
   </section>
  </div>
  </div>
@@ -164,6 +171,7 @@
  <div class="dialog-actions"><button type="button" id="movie-close">閉じる</button><button type="button" class="main" id="movie-start">書き出し開始</button></div>
  <details class="movie-notices"><summary>動画ライブラリのライセンス</summary><p><a href="https://github.com/Vanilagy/mediabunny">Mediabunny / AAC encoder</a>（MPL-2.0）。AAC補助は <a href="https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b">FFmpeg</a>（LGPL-2.1以降）を使用します。<a href="https://github.com/Alicetel-u/manga-layer-studio/tree/main/atelier/vendor">ライセンス・対応するソース</a></p></details>
 </dialog>
+<script id="se-catalog" type="application/json">__SE_CATALOG__</script>
 <script id="turn-sound" type="application/octet-stream">__TURN_SOUND__</script>
 <script id="movie-mux" type="application/octet-stream">__MP4_MUX__</script>
 <script id="movie-aac" type="application/octet-stream">__MP4_AAC__</script>

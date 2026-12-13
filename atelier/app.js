@@ -382,12 +382,12 @@ function fileDropZone(zone,handler){
 function isUneditedDemo(){
  const p=doc.panels[0];
  return doc===importDemoDoc&&doc.panels.length===1&&JSON.stringify(p.layers)===importDemoLayers&&
-  !p.voiceLines?.length&&p.camera===undefined&&p.seconds===undefined&&p.tempoPause===undefined&&
+  !p.voiceLines?.length&&p.camera===undefined&&p.seconds===undefined&&p.tempoPause===undefined&&!p.seCues&&
   (p.assetIds||[]).every(id=>importDemoAssetIds.includes(id));
 }
 function canFillLastBlank(){
  const p=page();
- return doc.active===doc.panels.length-1&&!p.layers.length&&!p.assetIds?.length&&!p.voiceLines?.length;
+ return doc.active===doc.panels.length-1&&!p.layers.length&&!p.assetIds?.length&&!p.voiceLines?.length&&!p.seCues;
 }
 function importedPanel(a,panelId=uid()){
  const ratio=720/Math.max(a.w,a.h);
@@ -695,7 +695,7 @@ function okayLayer(l,assets,ids){
 function validate(d){
  if(!d||d.version!==1||typeof d.title!=='string'||d.title.length>70||!d.assets||Array.isArray(d.assets)||Object.keys(d.assets).length>200||!Array.isArray(d.panels)||d.panels.length<1||d.panels.length>60||!Number.isInteger(d.active)||!d.panels[d.active])throw Error('対応していない作品ファイルです');
  for(const [id,a] of Object.entries(d.assets))if(!assetOK(a)||a.id!==id||!/^[\w-]{1,65}$/.test(id)||['__proto__','constructor','prototype'].includes(id))throw Error('素材形式が不正です');
- for(const p of d.panels){if(p.tempoPause!==undefined&&(!Number.isFinite(p.tempoPause)||p.tempoPause<0||p.tempoPause>2))throw Error('セリフ後の間が不正です');if(p.camera!==undefined&&!Object.hasOwn(CAM,p.camera))throw Error('カメラ設定が不正です');if(p.seconds!==undefined&&(!Number.isFinite(p.seconds)||p.seconds<1||p.seconds>30))throw Error('コマの尺が不正です');if(!Array.isArray(p.layers)||p.layers.length>180)throw Error('レイヤー数が上限を超えました');let ids=new Set();for(const l of p.layers)okayLayer(l,d.assets,ids)}
+ for(const p of d.panels){validateSeCues(p.seCues);if(p.tempoPause!==undefined&&(!Number.isFinite(p.tempoPause)||p.tempoPause<0||p.tempoPause>2))throw Error('セリフ後の間が不正です');if(p.camera!==undefined&&!Object.hasOwn(CAM,p.camera))throw Error('カメラ設定が不正です');if(p.seconds!==undefined&&(!Number.isFinite(p.seconds)||p.seconds<1||p.seconds>30))throw Error('コマの尺が不正です');if(!Array.isArray(p.layers)||p.layers.length>180)throw Error('レイヤー数が上限を超えました');let ids=new Set();for(const l of p.layers)okayLayer(l,d.assets,ids)}
  if(d.turnMode!==undefined&&!Object.hasOwn(turnModes,d.turnMode))throw Error('コマ切替の設定が不正です');
  if(d.bgm!==undefined)checkBgm(d.bgm);
  return voiceCheckDocument(d);
@@ -949,6 +949,10 @@ async function playFrom(i){
  if(recording||!doc.panels[i])return false;
  motionReset(false);
  const origin=doc, stamp=bgmSession;
+ if(panelSeClips(doc.panels[i]).length){
+  try{await voiceAudioContext().resume();await Promise.allSettled(panelSound(doc.panels[i]).map(({src})=>voiceDecode(src)))}catch{}
+ }
+ if(stamp!==bgmSession||doc!==origin||recording)return false;
  if(doc.bgm?.volume){
   try{await voiceAudioContext().resume();await decodeBgm(doc.bgm)}
   catch(e){if(stamp===bgmSession)status(e.message||'BGMを再生できませんでした')}
@@ -956,8 +960,8 @@ async function playFrom(i){
  if(stamp!==bgmSession||doc!==origin||recording)return false;
  sequencePlan=sequenceSteps(doc.panels,turnMode());
  const offset=sequencePlan.slice(0,i).reduce((n,s)=>n+s.frames,0)/movieFps;
- sequence=true;preview=true;playing=true;doc.active=i;selected=null;startAt=performance.now();
- sync();playSequenceStep();playSequenceBgm(sequencePlan,startAt-offset*1000);
+ sequence=true;preview=true;playing=true;doc.active=i;selected=null;
+ sync();startAt=performance.now();playSequenceStep();playSequenceBgm(sequencePlan,startAt-offset*1000);
  raf=requestAnimationFrame(tick);return true;
 }
 function motionSetup(){
@@ -1001,14 +1005,14 @@ const toMovieFrames=secs=>Math.max(1,Math.ceil(secs*movieFps-1e-7));
 function sequenceSteps(panels,mode,whole=true){
  return panels.map((p,i)=>{
   const next=mode!=='cut'?panels[i+1]:null,voices=voiceSchedule(p).list;
-  const last=voices.at(-1), clips=voices.map(({r,at})=>({src:r.audio.src,at,duration:r.audio.seconds}));
+  const last=voices.at(-1),clips=panelSound(p,voices);
   const endCard=whole&&i===panels.length-1&&!last&&aiBatchPanelInfo(p).reason==='サムネ候補';
   const reaction=kaReactionEnd(p);
   // Finish both voice and reaction; the optional comedy beat adds to the quick default.
   const seconds=!whole?duration(p):last
    ?Math.max(.65,last.at+last.r.audio.seconds+.08,reaction)+(p.tempoPause??0)
    :Math.max(p.seconds??(endCard?2:3),reaction);
-  const hold=toMovieFrames(seconds),frames=hold+(next?turnLength:0);
+  const hold=toMovieFrames(Math.max(seconds,seTail(clips))),frames=hold+(next?turnLength:0);
   if(next&&mode==='page')clips.push({src:turnSound,at:hold/movieFps});
   return {p,next,hold,frames,clips,voiced:Boolean(last),endCard};
  });
@@ -1146,7 +1150,9 @@ function movieSettings(){
  scopes.disabled=sizes.disabled=webm||Boolean(movieJob);
  const selection=movieSelection(),{panels,first,single,mode}=selection,steps=sequenceSteps(panels,mode,!single),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
  const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0),hasBgm=!single&&doc.bgm?.volume;
- $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'');
+ const seCount=steps.reduce((n,v)=>n+v.clips.filter(x=>x.se).length,0),
+  seWaiting=panels.filter(p=>p.seCues?.after&&!voiceSchedule(p).list.length).length;
+ $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||seCount||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'')+(seCount?' ／ 効果音 '+seCount+'件':'')+(seWaiting?' ／ セリフ待ちのSE '+seWaiting+'件（鳴りません）':'');
  renderMovieVoiceCheck(selection);
 }
 // BGM is part of the project. A reusable default stays in this browser only.
@@ -1305,7 +1311,7 @@ function bgmEnvelope(steps,volume){
   for(const clip of clips){
    const at=cursor+clip.at, length=clip.duration??(clip.src===turnSound?turnLength/movieFps:0);
    if(length<=0)continue;
-   const win={start:Math.max(0,at-.055),low:at,until:at+length,end:at+length+.105,factor:clip.src===turnSound?.48:.28};
+   const win={start:Math.max(0,at-.055),low:at,until:at+length,end:at+length+.105,factor:(clip.src===turnSound||clip.se)?0.48:0.28};
    const prev=windows.at(-1);
    if(prev&&win.start<=prev.end){prev.until=Math.max(prev.until,win.until);prev.end=Math.max(prev.end,win.end);prev.factor=Math.min(prev.factor,win.factor)}
    else windows.push(win);
@@ -1452,7 +1458,7 @@ async function exportMotion(){
  const p=clone(page()), name=doc.title, n=doc.active+1, secs=duration(p);
  const canvas=mk('canvas');canvas.width=canvas.height=720;
  const g=canvas.getContext('2d');
- const voices=voiceSchedule(p).list, hasVoice=voices.length>0;
+ const voices=panelSound(p),hasVoice=voices.length>0;
  const types=hasVoice?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
  const mimeType=types.find(x=>MediaRecorder.isTypeSupported(x));if(!mimeType){status('WebM動画に対応していないブラウザです');return}
  recording=true;$('#export-motion').disabled=true;
@@ -1460,7 +1466,7 @@ async function exportMotion(){
  try{
   const ac=hasVoice?voiceAudioContext():null;
   if(ac)await ac.resume();
-  const buffers=ac?await Promise.all(voices.map(x=>voiceDecode(x.r.audio.src,ac))):[];
+  const buffers=ac?await Promise.all(voices.map(x=>voiceDecode(x.src,ac))):[];
   await Promise.all(p.layers.filter(l=>l.kind==='image'&&l.visible).map(l=>getImage(doc.assets[l.asset])?.decode()));
   await kaReactionPrepare(p);
   let frameAssets=doc.assets;
@@ -1636,7 +1642,26 @@ function voiceSchedule(p){
  return {list,needed:list.length?cursor-.18+.4:0};
 }
 const kaBaseVoiceDuration=p=>Math.max(clamp(norm(p.seconds,3),1,30),Math.ceil(voiceSchedule(p).needed*100-1e-7)/100);
-const voiceDuration=p=>Math.max(kaBaseVoiceDuration(p),kaReactionEnd(p));
+const seSlots={head:'コマの頭',after:'セリフのあと'};
+const seCatalog=new Map(JSON.parse($('#se-catalog').textContent).map(s=>[s.id,s]));
+function validateSeCues(cues){
+ if(cues===undefined)return;
+ if(!cues||typeof cues!=='object'||Array.isArray(cues)||Object.entries(cues).some(([k,v])=>!Object.hasOwn(seSlots,k)||!seCatalog.has(v)))throw Error('効果音の設定が不正です');
+}
+function panelSeClips(p,voices=voiceSchedule(p).list){
+ const last=voices.at(-1),list=[];
+ for(const key of Object.keys(seSlots)){
+  const s=seCatalog.get(p.seCues?.[key]);
+  if(!s||key==='after'&&!last)continue;
+  list.push({src:s.src,at:key==='head'?0:last.at+last.r.audio.seconds+.08,duration:s.seconds,se:true});
+ }
+ return list;
+}
+function panelSound(p,voices=voiceSchedule(p).list){
+ return [...voices.map(({r,at})=>({src:r.audio.src,at,duration:r.audio.seconds})),...panelSeClips(p,voices)].sort((a,b)=>a.at-b.at);
+}
+const seTail=clips=>clips.reduce((end,v)=>v.se?Math.max(end,v.at+v.duration+.035):end,0);
+const voiceDuration=p=>Math.max(kaBaseVoiceDuration(p),kaReactionEnd(p),seTail(panelSeClips(p)));
 function voiceAudioContext(){
  const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error('このブラウザーでは音声を再生できません');
  voiceCtx||=new C();return voiceCtx;
@@ -1668,7 +1693,7 @@ async function playVoiceList(list,nodes,current,offset=0){
 }
 function playEditorVoices(p,offset){
  stopEditorVoices();const epoch=editorEpoch,started=performance.now();
- playVoiceList(voiceSchedule(p).list,editorNodes,()=>epoch===editorEpoch&&playing,()=>offset+(performance.now()-started)/1000).catch(()=>status('音声を再生できませんでした'));
+ playVoiceList(panelSound(p),editorNodes,()=>epoch===editorEpoch&&playing,()=>offset+(performance.now()-started)/1000).catch(()=>status('音声を再生できませんでした'));
 }
 function voiceState(r){
  if(r.role==='skip')return '声なし';
@@ -1798,11 +1823,13 @@ const voiceReviewNeeds=r=>voiceReviewWritable(r)&&!voiceReviewReady(r);
 
 function voiceViewSet(mode,seed=false){
  stopBoardVoices();voicePinMode=false;voiceCastHide();
- voiceView=mode;const review=mode==='review';
+ voiceView=mode;const review=mode==='review',effects=mode==='se';
  $('#voice-single-view').hidden=review;
  $('#voice-review').hidden=!review;
+ $('#voice-dialogue-sheet').hidden=effects;$('#voice-se').hidden=!effects;$('#voice-steps').hidden=effects;
  $('#voice-review-confirm').hidden=!review;
- $('#voice-view-panel').setAttribute('aria-pressed',String(!review));
+ $('#voice-view-panel').setAttribute('aria-pressed',String(!review&&!effects));
+ $('#voice-view-se').setAttribute('aria-pressed',String(effects));
  $('#voice-view-review').setAttribute('aria-pressed',String(review));
  if(review&&seed&&!voiceBusy){
   const absent=doc.panels.filter(p=>p.voiceLines===undefined).map(p=>({p,rows:voiceExtractRows(p)})).filter(x=>x.rows.length);
@@ -1942,7 +1969,7 @@ function setupVoiceReview(){
 function voiceUpdateSummary(){
  const p=vp(),s=voiceSchedule(p),rows=voiceRows(p),count=rows.filter(r=>r.role==='speech').length;
  $('#voice-duration').textContent='コマの尺 '+voiceDuration(p).toFixed(1)+' 秒';
- $('#voice-play').disabled=!s.list.length;
+ $('#voice-play').disabled=!s.list.length&&!panelSeClips(p,s.list).length;
  $('#voice-progress').textContent=count?s.list.length+' / '+count+' 件の音声あり':'';
  const tally=voiceJobs().length,generate=$('#voice-generate');
  generate.hidden=!bridgeReady||tally<(voiceView==='review'?1:2);generate.disabled=voiceBusy||!tally;
@@ -1968,6 +1995,7 @@ function voiceExtract(p){
 }
 function voiceRender(){
  if(voiceView==='review'){renderVoiceReview();voiceUpdateSummary();return}
+ if(voiceView==='se')seRender();
  const p=vp(),rows=voiceRows(p);
  if(!rows.some(r=>r.id===selectedVoice))selectedVoice=rows[0]?.id||'';
  const empty=mk('div',null,'voice-empty');
@@ -2097,6 +2125,51 @@ function voiceExportJobs(){
  voiceJSON(doc.title+'_イロドリ生成指示',{format:'komaatelier-voice-jobs',version:1,jobs});
  voiceSay(jobs.length+'行の生成指示を保存しました');
 }
+function seSetup(){
+ const credits=$('#voice-se-credits');
+ credits.replaceChildren(...Array.from(seCatalog.values(),s=>{
+  const li=mk('li'),link=mk('a',s.title);
+  link.href=s.source;link.target='_blank';link.rel='noopener noreferrer';
+  li.append(document.createTextNode(s.name+'：'),link,document.createTextNode(' / '+s.by));return li;
+ }));
+ const license=mk('a','CC0 1.0');
+ license.href='https://creativecommons.org/publicdomain/zero/1.0/';license.target='_blank';license.rel='noopener noreferrer';
+ credits.before(license);
+}
+function seRender(){
+ const p=vp();
+ $('#voice-se-wait').hidden=!p.seCues?.after||Boolean(voiceSchedule(p).list.length);
+ const cards=Object.entries(seSlots).map(([key,label])=>{
+  const card=mk('div',null,'se-slot');
+  const id='se-slot-'+key,wrap=mk('label',label);wrap.htmlFor=id;
+  const select=mk('select');select.id=id;
+  select.add(new Option('効果音なし',''));
+  for(const s of seCatalog.values())select.add(new Option(s.name,s.id));
+  select.value=p.seCues?.[key]??'';
+  const audition=btn('▶ 試聴',()=>{
+   const s=seCatalog.get(select.value);if(!s)return;
+   stopBoardVoices();const token=boardEpoch;
+   playVoiceList([{src:s.src,at:0}],boardNodes,()=>token===boardEpoch).catch(()=>voiceSay('効果音を試聴できませんでした'));
+  });
+  audition.setAttribute('aria-label',label+'の効果音を試聴');
+  audition.disabled=!select.value;
+  select.onchange=()=>{
+   if(p!==vp()||select.value&&!seCatalog.has(select.value))return;
+   stopBoardVoices();
+   voiceCheckpoint(()=>{
+    const cues={...p.seCues};
+    if(select.value)cues[key]=select.value;else delete cues[key];
+    if(Object.keys(cues).length)p.seCues=cues;else delete p.seCues;
+   });
+   audition.disabled=!select.value;
+   $('#voice-se-wait').hidden=!p.seCues?.after||Boolean(voiceSchedule(p).list.length);
+   voiceUpdateSummary();
+   voiceSay(select.value?label+'に「'+seCatalog.get(select.value).name+'」を設定しました。':label+'の効果音を外しました。');
+  };
+  wrap.append(select);card.append(wrap,audition);return card;
+ });
+ $('#voice-se-cues').replaceChildren(...cards);
+}
 function voiceSetup(){
  $('#voice-dialog').addEventListener('close',()=>panelStrip());
  setupVoiceReview();
@@ -2107,6 +2180,8 @@ function voiceSetup(){
   voiceReviewSelected.clear();voiceViewSet('panel');if(!movieVoiceReturn&&vp().voiceLines===undefined)voiceExtract(vp());aiVoiceScope();dlg.showModal();voiceRender();const p=vp();
   Promise.allSettled(p.layers.filter(l=>l.kind==='image').map(l=>getImage(doc.assets[l.asset])?.decode())).then(()=>{if(dlg.open&&vp()===p)voiceMarkView()});
  };
+ $('#voice-view-se').onclick=()=>{if(voiceView!=='se'){voiceViewSet('se');voiceRender()}};
+ seSetup();
  function mayLeaveVoice(){
   if(movieVoiceReturn&&voiceBusy){voiceSay('生成が終わるまでお待ちください。');return false}
   return true;
@@ -2132,7 +2207,7 @@ function voiceSetup(){
   voiceCheckpoint(()=>r.mark={x:clamp((e.clientX-box.x)*720/box.width,0,720),y:clamp((e.clientY-box.y)*720/box.height,0,720)});
   voicePinMode=false;voiceRender();voiceSay('吹き出しの位置を登録しました');
  };
- $('#voice-play').onclick=()=>{stopBoardVoices();const epoch=boardEpoch;playVoiceList(voiceSchedule(vp()).list,boardNodes,()=>epoch===boardEpoch).catch(()=>voiceSay('音声を再生できませんでした'))};
+ $('#voice-play').onclick=()=>{stopBoardVoices();const epoch=boardEpoch;playVoiceList(panelSound(vp()),boardNodes,()=>epoch===boardEpoch).catch(()=>voiceSay('音声を再生できませんでした'))};
  $('#voice-cast-open').onclick=()=>$('#voice-cast').hidden?voiceCastShow():voiceCastHide();
  $('#voice-cast-close').onclick=()=>{voiceCastHide();$('#voice-editor select')?.focus()};
  $('#voice-cast-form').onsubmit=e=>{

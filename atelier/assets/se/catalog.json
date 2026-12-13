@@ -1,0 +1,50 @@
+[
+  {
+    "id": "level",
+    "name": "レベルアップ",
+    "title": "8bit Powerup",
+    "by": "plasterbrain",
+    "source": "https://freesound.org/people/plasterbrain/sounds/464908/",
+    "seconds": 0.88925
+  },
+  {
+    "id": "ding",
+    "name": "チーン",
+    "title": "SingleDing",
+    "by": "NoisyRedFox",
+    "source": "https://freesound.org/people/NoisyRedFox/sounds/759839/",
+    "seconds": 0.600625
+  },
+  {
+    "id": "boing",
+    "name": "ボヨヨーン",
+    "title": "Cartoon Boing.wav",
+    "by": "reelworldstudio",
+    "source": "https://freesound.org/people/reelworldstudio/sounds/161122/",
+    "seconds": 0.8720833333333333
+  },
+  {
+    "id": "sting",
+    "name": "ちゃんちゃん",
+    "title": "bdmtss.wav",
+    "by": "gefscream",
+    "source": "https://freesound.org/people/gefscream/sounds/470195/",
+    "seconds": 1.8689583333333333
+  },
+  {
+    "id": "fanfare",
+    "name": "ファンファーレ",
+    "title": "WinBrass.wav",
+    "by": "Fupicat",
+    "source": "https://freesound.org/people/Fupicat/sounds/521639/",
+    "seconds": 2.19
+  },
+  {
+    "id": "roll",
+    "name": "ドラムロール",
+    "title": "drumroll.wav",
+    "by": "adriann",
+    "source": "https://freesound.org/people/adriann/sounds/191718/",
+    "seconds": 2.66
+  }
+]

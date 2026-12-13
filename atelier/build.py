@@ -28,6 +28,11 @@ template = (root / "index.src").read_text(encoding="utf-8")
 template = template.replace("__REACTION__", (root / "noe-reaction.json").read_text(encoding="utf-8").replace("<", "\\u003c"))
 template = template.replace("__DEMO__", json.dumps(doc, ensure_ascii=False).replace("<", "\\u003c"))
 template = template.replace("__TURN_SOUND__", base64.b64encode((root / "assets" / "page-turn.wav").read_bytes()).decode("ascii"))
+se_catalog = json.loads((root / "assets" / "se" / "catalog.json").read_text(encoding="utf-8"))
+for entry in se_catalog:
+    path = root / "assets" / "se" / (entry["id"] + ".wav")
+    entry["src"] = "data:audio/wav;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+template = template.replace("__SE_CATALOG__", json.dumps(se_catalog, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c"))
 for token, filename in [("__MP4_MUX__", "mediabunny.js"), ("__MP4_AAC__", "mediabunny-aac-encoder.js")]:
     content = (root / "vendor" / filename).read_bytes()
     template = template.replace(token, base64.b64encode(gzip.compress(content, mtime=0)).decode("ascii"))
