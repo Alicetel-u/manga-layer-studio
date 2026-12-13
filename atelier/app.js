@@ -336,10 +336,114 @@ function sync(){
 function readURL(f){return new Promise((res,rej)=>{let r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
 function size(src){return new Promise((res,rej)=>{let im=new Image();im.onload=()=>res([im.naturalWidth,im.naturalHeight]);im.onerror=rej;im.src=src})}
 async function importFiles(files, point=[]){
- const added=[];for(const f of files){if(!/^(image\/(png|jpeg|webp))$/.test(f.type)||f.size>12e6)continue;try{let src=await readURL(f),[w,h]=await size(src);if(w*h<=1.7e7)added.push({src,w,h,name:f.name.slice(0,80),id:uid(),role:/配置付き/.test(f.name)&&w===h?'positioned':'object'})}catch{}}
- if(!added.length){status('12MB以下のPNG・JPG・WebPを選んでください');return}
- change(()=>{added.forEach(a=>doc.assets[a.id]=a);rememberAssets(added.map(a=>a.id));const a=added.at(-1),l=defaultImage(a,...point.map(Math.round));layers().push(l);selected=l.id},added.length+'枚を素材箱に追加しました');
+ if(!files.length)return;
+ if(importingPanels||importingMaterials||recording){status('処理が終わってから素材を取り込んでください');return}
+ const origin=doc,target=page(),added=[];
+ importingMaterials=true;
+ try{
+  for(const f of files){if(!/^(image\/(png|jpeg|webp))$/.test(f.type)||f.size>12e6)continue;try{
+   const src=await readURL(f),[w,h]=await size(src);
+   const a={src,w,h,name:f.name.slice(0,80),id:uid(),role:/配置付き/.test(f.name)&&w===h?'positioned':'object'};
+   if(w*h<=1.7e7&&assetOK(a))added.push(a);
+  }catch{}}
+  if(!added.length){status('12MB以下のPNG・JPG・WebPを選んでください');return}
+  if(doc!==origin||page()!==target||recording){status('コマが変わったため、素材の取り込みを中止しました');return}
+  if(Object.keys(doc.assets).length+added.length>200||layers().length>=180){status('素材またはレイヤーの上限に達しています');return}
+  change(()=>{added.forEach(a=>doc.assets[a.id]=a);rememberAssets(added.map(a=>a.id));const a=added.at(-1),l=defaultImage(a,...point.map(Math.round));layers().push(l);selected=l.id},added.length+'枚を素材箱に追加しました');
+ }finally{importingMaterials=false}
 }
+// A file drop on the strip creates panels; a drop on the shelf remains materials.
+const importDemoDoc=doc,importDemoTitle=doc.title,importDemoLayers=JSON.stringify(doc.panels[0].layers);
+const importDemoAssetIds=Object.keys(doc.assets).filter(id=>doc.panels[0].layers.some(l=>l.asset===id));
+const panelNameSort=new Intl.Collator('ja',{numeric:true,sensitivity:'base'});
+let importingPanels=false,importingMaterials=false;
+function isFileDrop(e){return e.dataTransfer&&Array.from(e.dataTransfer.types).includes('Files')}
+function fileDropZone(zone,handler){
+ zone.addEventListener('dragover',e=>{
+  if(!isFileDrop(e))return;
+  e.preventDefault();e.dataTransfer.dropEffect='copy';zone.classList.add('receives-files');
+ });
+ zone.addEventListener('dragleave',e=>{if(!zone.contains(e.relatedTarget))zone.classList.remove('receives-files')});
+ zone.addEventListener('drop',e=>{
+  zone.classList.remove('receives-files');if(!isFileDrop(e))return;
+  e.preventDefault();e.stopPropagation();handler(Array.from(e.dataTransfer.files));
+ });
+}
+function isUneditedDemo(){
+ const p=doc.panels[0];
+ return doc===importDemoDoc&&doc.panels.length===1&&JSON.stringify(p.layers)===importDemoLayers&&
+  !p.voiceLines?.length&&p.camera===undefined&&p.seconds===undefined&&
+  (p.assetIds||[]).every(id=>importDemoAssetIds.includes(id));
+}
+function canFillLastBlank(){
+ const p=page();
+ return doc.active===doc.panels.length-1&&!p.layers.length&&!p.assetIds?.length&&!p.voiceLines?.length;
+}
+function importedPanel(a,panelId=uid()){
+ const ratio=720/Math.max(a.w,a.h);
+ return {panelId,assetIds:[a.id],layers:[{id:uid(),kind:'image',name:a.name,asset:a.id,depth:'画面固定',
+  x:360,y:360,w:a.w*ratio,h:a.h*ratio,angle:0,opacity:1,visible:true,motion:'none',layout:'original'}]};
+}
+async function importPanelFiles(files){
+ if(!files.length)return;
+ if(importingPanels||importingMaterials||recording){status('処理が終わってから画像を取り込んでください');return}
+ if(files.length>60){status('一度に取り込める画像は60枚までです');return}
+ const origin=doc,button=$('#import-panels');
+ const demo=isUneditedDemo(),replace=demo||canFillLastBlank(),spot=replace?doc.active:doc.panels.length;
+ const startLength=doc.panels.length,slot=doc.panels[spot];
+ const sorted=[...files].sort((a,b)=>panelNameSort.compare(a.name,b.name));
+ const usable=[],skipped=[];
+ importingPanels=true;button.disabled=true;button.setAttribute('aria-busy','true');motionReset();
+ try{
+  let bytes=0;
+  for(const [i,file] of sorted.entries()){
+   if(doc!==origin||recording)throw Error('編集中の作品が変わったため取り込みを中止しました');
+   status('画像を読んでいます… '+(i+1)+' / '+sorted.length);
+   const ext=file.name.match(/\.(png|jpe?g|webp)$/i)?.[1]?.toLowerCase();
+   const mime=/^image\/(png|jpeg|webp)$/.test(file.type)?file.type:!file.type&&ext?'image/'+(ext==='jpg'?'jpeg':ext):null;
+   if(!mime||!file.size||file.size>12e6){skipped.push(file.name);continue}
+   if(bytes+Math.ceil(file.size/3)*4>80e6)throw Error('作品の上限を超えます。小さくした画像か、少ない枚数で取り込んでください');
+   try{
+    const src=(await readURL(file)).replace(/^data:[^,]*,/,'data:'+mime+';base64,');
+    const [w,h]=await size(src);
+    const a={id:uid(),name:file.name.slice(0,80),src,w,h,role:'object'};
+    if(!assetOK(a)||w*h>1.7e7||Math.max(w,h)>36*Math.min(w,h)){skipped.push(file.name);continue}
+    usable.push(a);bytes+=src.length;
+   }catch{skipped.push(file.name)}
+  }
+  if(!usable.length)throw Error('取り込める画像がありません。12MB以下のPNG・JPG・WebPを選んでください');
+  if(doc!==origin||recording||doc.panels.length!==startLength||
+   replace&&(doc.panels[spot]!==slot||!(demo?isUneditedDemo():doc.active===spot&&canFillLastBlank())))throw Error('編集中のコマが変わったため取り込みを中止しました');
+  if(startLength+usable.length-(replace?1:0)>60)throw Error('作品には60コマまで入れられます。追加する画像を減らしてください');
+  const assets={...doc.assets},panels=[...doc.panels];
+  if(demo)for(const id of importDemoAssetIds)if(!Object.hasOwn(sessionFavorites,id))delete assets[id];
+  if(Object.keys(assets).length+usable.length>200)throw Error('作品の素材が200点を超えます。追加する画像を減らしてください');
+  const newPanels=usable.map((a,i)=>{
+   const p=importedPanel(a,replace&&!demo&&i===0?slot.panelId:undefined);
+   a.home=p.panelId;assets[a.id]=a;
+   return replace&&!demo&&i===0?{...slot,...p}:p;
+  });
+  panels.splice(spot,replace?1:0,...newPanels);
+  const title=demo&&doc.title===importDemoTitle?'無題の漫画':doc.title;
+  const draft={...doc,title,assets,panels,active:spot};
+  if(new Blob([JSON.stringify(draft)]).size>80e6)throw Error('保存できる作品の上限（80MB）を超えます。画像を減らしてください');
+  motionReset(false);
+  change(()=>{Object.assign(doc,{title,assets,panels,active:spot});selected=null},
+   usable.length+'枚をコマに追加しました'+(skipped.length?'（読み込めなかった画像：'+skipped.length+'枚）':''));
+  $('#panels .active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ }catch(e){status(e.message||'画像をコマに追加できませんでした')}
+ finally{importingPanels=false;button.disabled=false;button.removeAttribute('aria-busy')}
+}
+function setupPanelImport(){
+ const file=$('#panel-files'),strip=$('#panel-strip'),shelf=$('#material-shelf');
+ $('#import-panels').onclick=()=>file.click();
+ file.onchange=e=>{const files=Array.from(e.target.files);e.target.value='';importPanelFiles(files)};
+ fileDropZone(strip,importPanelFiles);
+ fileDropZone(shelf,files=>importFiles(files));
+ window.addEventListener('dragover',e=>{if(isFileDrop(e))e.preventDefault()});
+ window.addEventListener('drop',e=>{if(isFileDrop(e))e.preventDefault()});
+}
+
 function favorite(){
  const l=find();if(!l||l.kind!=='image')return;
  const a=doc.assets[l.asset];
@@ -1672,4 +1776,4 @@ function aiVoiceSetup(){
  };
 }
 
-validate(doc);motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();
+validate(doc);setupPanelImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();

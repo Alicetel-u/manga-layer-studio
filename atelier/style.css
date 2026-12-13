@@ -302,3 +302,9 @@ textarea{overscroll-behavior:contain}
 .bgm-default{border-top:1px solid var(--line);padding-top:10px}
 #bgm-default-name:not(:empty){display:block;margin-bottom:7px;overflow-wrap:anywhere}
 #bgm-feedback:empty{display:none}
+
+.strip-drop-hint{display:block;color:var(--sub);font-size:11px;margin:3px 4px 0}
+#panel-strip.receives-files,#material-shelf.receives-files .drop{outline:2px solid var(--purple);outline-offset:-2px;background:#29253d}
+#panel-strip.receives-files .strip-drop-hint{color:#eee5ff}
+#import-panels{color:#eee4ff;background:#332c49;border-color:#524568}
+@media(max-width:760px){.strip-header>.strip-actions{justify-content:flex-end;flex-wrap:wrap}}
