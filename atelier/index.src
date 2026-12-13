@@ -1,5 +1,5 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>コマアトリエ｜漫画エディター</title><style>__CSS__</style></head><body>
-<header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong></div></div><div class="doc"><span>作品</span><input id="title" aria-label="作品名" maxlength="70"></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button type="button" id="voice-open" aria-haspopup="dialog">音声編集</button><button class="main" id="export">PNGを書き出す</button></nav></header>
+<header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong></div></div><div class="doc"><span>作品</span><input id="title" aria-label="作品名" maxlength="70"></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button type="button" id="voice-open" aria-haspopup="dialog">音声編集</button><button id="export">PNGを書き出す</button><button type="button" class="main" id="export-motion" aria-haspopup="dialog">動画を書き出す</button></nav></header>
 <main>
 <aside class="left"><h1>素材箱</h1>
 <button class="drop" id="add-image"><b>＋ 画像を取り込む</b><small>透過PNG・JPG・WebP</small></button>
@@ -24,7 +24,7 @@
   <strong class="camera-entry-title">カメラワーク</strong>
   <span class="camera-entry-state"><span id="camera-preset-icon" aria-hidden="true"></span><span id="camera-summary"></span></span>
   <span class="camera-entry-arrow" aria-hidden="true"></span>
- </button><details><summary>尺・書き出し</summary><div class="motion-more"><label class="slider-field"><span class="slider-caption">コマの尺<output id="duration-value"></output></span><input id="clip-duration" type="range" min="1" max="30" step=".1"></label><button id="export-motion">このコマをWebM保存</button></div></details></div>
+ </button><details><summary>コマの尺</summary><div class="motion-more"><label class="slider-field"><span class="slider-caption">コマの尺<output id="duration-value"></output></span><input id="clip-duration" type="range" min="1" max="30" step=".1"></label></div></details></div>
 </div></section>
 <aside class="right"><h1>編集</h1><div id="selection"></div><div class="section-head"><h2>レイヤー</h2><span class="muted">上が手前・下が奥</span></div><div id="layers"></div><details class="agent"><summary>AIの修正案を適用 <span aria-hidden="true">▸</span></summary><p>AIが作った修正JSONを貼り付け。適用後も「戻す」で取り消せます。</p><button id="agent">修正案を貼る</button><button id="context">AIに渡す情報をコピー</button></details></aside>
 </main><footer><span id="status" role="status">準備完了</span><span>画像・音声はPC内で処理</span></footer>
@@ -95,5 +95,20 @@
  </div>
  <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
 </dialog>
+<dialog id="movie-dialog" aria-labelledby="movie-title">
+ <h2 id="movie-title">動画を書き出す</h2>
+ <div class="movie-options">
+  <label>範囲<select id="movie-scope"><option value="all">全コマ</option><option value="panel">このコマ</option></select></label>
+  <label>画面サイズ<select id="movie-size"><option value="square">正方形（720×720）</option><option value="vertical">縦長（720×1280）</option></select></label>
+  <label>形式<select id="movie-format"><option value="mp4">MP4</option><option value="webm">WebM（このコマ・正方形）</option></select></label>
+ </div>
+ <p id="movie-summary" class="muted"></p>
+ <progress id="movie-progress" max="1" value="0" aria-label="動画の書き出し進捗" hidden></progress>
+ <p id="movie-feedback" role="status" aria-live="polite"></p>
+ <div class="dialog-actions"><button type="button" id="movie-close">閉じる</button><button type="button" class="main" id="movie-start">書き出し開始</button></div>
+ <details class="movie-notices"><summary>動画ライブラリのライセンス</summary><p><a href="https://github.com/Vanilagy/mediabunny">Mediabunny / AAC encoder</a>（MPL-2.0）。AAC補助は <a href="https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b">FFmpeg</a>（LGPL-2.1以降）を使用します。<a href="https://github.com/Alicetel-u/manga-layer-studio/tree/main/atelier/vendor">ライセンス・対応するソース</a></p></details>
+</dialog>
+<script id="movie-mux" type="application/octet-stream">__MP4_MUX__</script>
+<script id="movie-aac" type="application/octet-stream">__MP4_AAC__</script>
 <script id="demo" type="application/json">__DEMO__</script><script id="noe-reaction-data" type="application/json">__REACTION__</script>
 <script>__JS__</script></body></html>

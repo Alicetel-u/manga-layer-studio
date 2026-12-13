@@ -641,8 +641,142 @@ function motionSetup(){
   motionReset(false);sequence=true;preview=true;playing=true;doc.active=0;selected=null;startAt=performance.now();sync();playEditorVoices(page(),0);raf=requestAnimationFrame(tick);
  };
  $('#exit-preview').onclick=()=>motionReset();
- $('#export-motion').onclick=exportMotion;
+ movieSetup();
 }
+const movieFps=30, movieRate=48000, movieBitrate=3500000;
+const movieFormats={square:720,vertical:1280};
+let movieJob=null;
+const movieLibs=new Map();
+function movieLoadLibrary(id){
+ if(!movieLibs.has(id)){
+  const promise=(async()=>{
+   const data=Uint8Array.from(atob($('#'+id).textContent.trim()),c=>c.charCodeAt(0));
+   const js=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+   const url=URL.createObjectURL(new Blob([js],{type:'text/javascript'}));
+   try{await new Promise((resolve,reject)=>{
+    const script=mk('script');script.src=url;
+    script.onload=()=>{script.remove();resolve()};
+    script.onerror=()=>{script.remove();reject(Error('MP4の書き出し機能を読み込めませんでした'))};
+    document.head.append(script);
+   })}finally{URL.revokeObjectURL(url)}
+  })().catch(e=>{movieLibs.delete(id);throw e});
+  movieLibs.set(id,promise);
+ }
+ return movieLibs.get(id);
+}
+function movieSelection(){
+ const single=$('#movie-scope').value==='panel';
+ return {single,first:single?doc.active+1:1,panels:single?[page()]:doc.panels,
+  height:movieFormats[$('#movie-size').value]||720,format:$('#movie-format').value};
+}
+const movieFrames=p=>Math.max(1,Math.ceil(duration(p)*movieFps-1e-7));
+function movieSettings(){
+ const webm=$('#movie-format').value==='webm', scopes=$('#movie-scope'),sizes=$('#movie-size');
+ if(webm){scopes.value='panel';sizes.value='square'}
+ scopes.disabled=sizes.disabled=webm||Boolean(movieJob);
+ const {panels,first,single}=movieSelection(),secs=panels.reduce((n,p)=>n+movieFrames(p),0)/movieFps;
+ const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0);
+ $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':'音声なし');
+}
+function movieSetup(){
+ const dialog=$('#movie-dialog');
+ $('#export-motion').onclick=()=>{
+  if(recording)return;
+  if(voiceBusy){status('音声の生成が終わってから書き出してください');return}
+  $('#movie-feedback').textContent='';$('#movie-progress').hidden=true;
+  movieSettings();dialog.showModal();
+ };
+ for(const id of ['movie-scope','movie-size','movie-format'])$('#'+id).onchange=movieSettings;
+ $('#movie-close').onclick=()=>{
+  if(movieJob){movieJob.cancelled=true;$('#movie-feedback').textContent='中止しています…';return}
+  dialog.close();
+ };
+ dialog.addEventListener('cancel',e=>{if(movieJob){e.preventDefault();$('#movie-close').click()}});
+ $('#movie-start').onclick=()=>{
+  if(recording)return;
+  if(voiceBusy){$('#movie-feedback').textContent='音声の生成が終わってから書き出してください';return}
+  motionReset();
+  const options=movieSelection();
+  if(options.format==='webm'){dialog.close();exportMotion();return}
+  exportMp4(options);
+ };
+}
+async function movieMix(voices,frames){
+ const length=frames*(movieRate/movieFps), c=new OfflineAudioContext(2,length,movieRate);
+ if(!voices.length)return c.createBuffer(2,length,movieRate);
+ for(const {r,at} of voices){
+  const buffer=await voiceDecode(r.audio.src,c), node=c.createBufferSource();
+  node.buffer=buffer;node.connect(c.destination);node.start(at);
+ }
+ return await c.startRendering();
+}
+async function exportMp4(options){
+ const feedback=$('#movie-feedback'),progress=$('#movie-progress'),start=$('#movie-start'),close=$('#movie-close'),format=$('#movie-format');
+ const frames=options.panels.map(movieFrames),total=frames.reduce((n,v)=>n+v,0);
+ if(total>5*60*movieFps){feedback.textContent='ブラウザでのMP4書き出しは5分までです。コマを分けて書き出してください。';return}
+ if(!globalThis.VideoEncoder||!globalThis.DecompressionStream){
+  feedback.textContent='このブラウザーではMP4を作成できません。Chrome・Edgeで開くか、WebMを選んでください。';return
+ }
+ const contextDoc=doc, name=doc.title, job=movieJob={cancelled:false};
+ const check=()=>{if(job.cancelled||doc!==contextDoc)throw Error('書き出しを中止しました')};
+ const filename=name+(options.single?'_'+String(options.first).padStart(2,'0'):'')+'.mp4';
+ const panels=options.panels.map(clone),voice=panels.map(p=>voiceSchedule(p).list),hasVoice=voice.some(v=>v.length);
+ recording=true;start.disabled=format.disabled=true;close.textContent='中止';movieSettings();
+ progress.hidden=false;progress.value=0;feedback.textContent='書き出しを準備しています…';
+ let output;
+ try{
+  const height=options.height,w=720, targetCanvas=mk('canvas'),panelCanvas=mk('canvas');
+  targetCanvas.width=panelCanvas.width=panelCanvas.height=w;targetCanvas.height=height;
+  const out=targetCanvas.getContext('2d',{alpha:false}),g=panelCanvas.getContext('2d',{alpha:false});
+  await movieLoadLibrary('movie-mux');check();
+  const B=globalThis.Mediabunny;
+  if(!await B.canEncodeVideo('avc',{width:w,height,bitrate:movieBitrate})){
+   throw Error('この環境ではH.264のMP4を作成できません。Chrome・Edgeの別環境かWebMをお試しください。');
+  }
+  const audioConfig={numberOfChannels:2,sampleRate:movieRate,bitrate:128000};
+  if(hasVoice&&!await B.canEncodeAudio('aac',audioConfig)){
+   await movieLoadLibrary('movie-aac');globalThis.MediabunnyAacEncoder.registerAacEncoder();
+   if(!await B.canEncodeAudio('aac',audioConfig))throw Error('この環境ではMP4の音声を作成できません。WebMをお試しください。');
+  }
+  check();
+  const target=new B.BufferTarget();
+  output=new B.Output({format:new B.Mp4OutputFormat({fastStart:'in-memory'}),target});
+  const v=new B.CanvasSource(targetCanvas,{codec:'avc',bitrate:movieBitrate,latencyMode:'quality'});
+  const audio=hasVoice?new B.AudioBufferSource({codec:'aac',bitrate:128000}):null;
+  output.addVideoTrack(v,{frameRate:movieFps});if(audio)output.addAudioTrack(audio);
+  await output.start();
+  let tick=0;
+  out.fillStyle='#101018';out.fillRect(0,0,w,height);
+  for(const [i,p] of panels.entries()){
+   check();
+   feedback.textContent='コマ '+(i+options.first)+' を処理中（'+(i+1)+' / '+panels.length+'）';
+   for(const layer of p.layers.filter(l=>l.kind==='image'&&l.visible)){
+    const image=getImage(doc.assets[layer.asset]);if(image)await image.decode();
+   }
+   await kaReactionPrepare(p);
+   const mixed=audio?await movieMix(voice[i],frames[i]):null;check();
+   for(let f=0;f<frames[i];f++,tick++){
+    check();
+    drawMotion(g,f/movieFps,p);
+    out.drawImage(panelCanvas,0,(height-w)/2);
+    await v.add(tick/movieFps,1/movieFps,{keyFrame:f===0||tick%60===0});
+    if(tick%8===0){progress.value=.96*(tick+1)/total;await new Promise(r=>setTimeout(r,0))}
+   }
+   if(mixed)await audio.add(mixed);
+  }
+  check();feedback.textContent='MP4ファイルをまとめています…';
+  v.close();audio?.close();await output.finalize();check();
+  if(!target.buffer?.byteLength)throw Error('動画データが空でした');
+  download(filename,new Blob([target.buffer],{type:'video/mp4'}));
+  progress.value=1;feedback.textContent='MP4を保存しました。';status('MP4を保存しました');
+ }catch(e){
+  if(output&&['pending','started'].includes(output.state))try{await output.cancel()}catch{}
+  progress.hidden=true;feedback.textContent=job.cancelled?'書き出しを中止しました':(e.message||'MP4の書き出しに失敗しました');
+ }finally{
+  movieJob=null;recording=false;start.disabled=format.disabled=false;close.textContent='閉じる';movieSettings();
+ }
+}
+
 async function exportMotion(){
  if(recording)return;
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){status('動画保存はChromeまたはEdgeで試してください');return}

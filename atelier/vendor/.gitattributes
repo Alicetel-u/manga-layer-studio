@@ -1,0 +1,2 @@
+# Vendored executables are byte-for-byte upstream artifacts.
+*.js -text -diff -merge

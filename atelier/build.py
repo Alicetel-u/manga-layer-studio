@@ -1,7 +1,7 @@
 """Build standalone index.html using only the repository's public demo art."""
 from pathlib import Path
 from PIL import Image
-import json, base64
+import json, base64, gzip
 
 root = Path(__file__).resolve().parent
 images = root.parent / "examples" / "extracted"
@@ -27,5 +27,8 @@ doc = dict(version=1, title="夜ふかし、バレた？", assets=assets, panels
 template = (root / "index.src").read_text(encoding="utf-8")
 template = template.replace("__REACTION__", (root / "noe-reaction.json").read_text(encoding="utf-8").replace("<", "\\u003c"))
 template = template.replace("__DEMO__", json.dumps(doc, ensure_ascii=False).replace("<", "\\u003c"))
+for token, filename in [("__MP4_MUX__", "mediabunny.js"), ("__MP4_AAC__", "mediabunny-aac-encoder.js")]:
+    content = (root / "vendor" / filename).read_bytes()
+    template = template.replace(token, base64.b64encode(gzip.compress(content, mtime=0)).decode("ascii"))
 template = template.replace("__JS__", (root / "app.js").read_text(encoding="utf-8")).replace("__CSS__", (root / "style.css").read_text(encoding="utf-8"))
 (root / "index.html").write_text(template, encoding="utf-8")
