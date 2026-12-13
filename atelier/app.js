@@ -516,7 +516,7 @@ function newSplitLayer(info,a,size){
   else if(info.depth!==undefined)throw Error(info.file+'：奥行きの指定が不正です');
  }
  return {id:uid(),kind:'image',name:info.name,asset:a.id,x:lx+w/2,y:ly+h/2,w,h,angle,opacity,
-  depth,visible:info.visible!==false,layout:'original',motion:bg||fw?'none':preset,kaExtracted:true,
+  depth,visible:info.visible!==false,layout:'original',motion:bg||fw?'none':preset,kaExtracted:true,kaSplitRole:info.role,
   ...(info.motionAt!==undefined?{motionAt:splitNumber(info.motionAt,0,.9,'開始位置')}:{}),
   ...(info.motionStrength!==undefined?{motionStrength:splitNumber(info.motionStrength,25,160,'動きの強さ')}:{} )};
 }
@@ -1836,7 +1836,7 @@ function voiceUpdateSummary(){
 }
 function voiceExtractRows(p){
  const existing=voiceRows(p);
- const add=p.layers.filter(l=>l.visible&&(l.kind==='speech'||(l.kind==='image'&&/吹き出し|speech|bubble/i.test(l.name)))&&!existing.some(r=>r.layerId===l.id))
+ const add=p.layers.filter(l=>isVoiceBalloon(l)&&!existing.some(r=>r.layerId===l.id))
   .sort((a,b)=>Math.abs(a.y-b.y)>70?a.y-b.y:b.x-a.x).slice(0,Math.max(0,100-existing.length));
  return add.map(l=>({...voiceBlank(),layerId:l.id,text:l.kind==='speech'?l.text:'',speaker:l.kind==='speech'?l.speaker.slice(0,40):'',reviewText:l.kind!=='speech'||!l.text.trim()}));
 }
@@ -2027,9 +2027,10 @@ function voiceSetup(){
  if(voiceOrigin)voiceHandshake();
 }
 
+const isVoiceBalloon=l=>l.visible&&(l.kind==='speech'||(l.kind==='image'&&(l.kaSplitRole==='bubble'||(!l.kaSplitRole&&/吹き出し|speech|bubble/i.test(l.name)))));
 const aiNames=i=>'コマ '+String(i+1).padStart(2,'0');
 function aiSpeechHints(p){
- return p.layers.filter(l=>l.visible&&(l.kind==='speech'||(l.kind==='image'&&/吹き出し|speech|bubble/i.test(l.name))))
+ return p.layers.filter(isVoiceBalloon)
   .sort((a,b)=>Math.abs(a.y-b.y)>70?a.y-b.y:b.x-a.x);
 }
 function aiVoiceRange(){
@@ -2044,8 +2045,8 @@ function aiVoiceScope(){
   el.add(new Option('作品の '+(i+1)+'〜'+Math.min(i+4,doc.panels.length)+' コマ目',String(i)));
  el.value=[...el.options].some(x=>x.value===previous)?previous:'current';
 }
-function aiVoicePrompt(){
- const hints=aiVoiceRange().map(i=>({panel:i+1,balloons:aiSpeechHints(doc.panels[i]).slice(0,3).map((l,j)=>({
+function aiVoicePrompt(indices=aiVoiceRange()){
+ const hints=indices.map(i=>({panel:i+1,balloons:aiSpeechHints(doc.panels[i]).slice(0,3).map((l,j)=>({
   crop:String.fromCharCode(65+j),layerId:l.id,x:Math.round(clamp(l.x,0,720)),y:Math.round(clamp(l.y,0,720)),
   ...(l.kind==='speech'?{sourceText:l.text}:{})
  }))}));
@@ -2060,12 +2061,10 @@ function aiVoicePrompt(){
 コマ番号と吹き出しレイヤーの対応:
 `+JSON.stringify(hints,null,2);
 }
-async function aiVoiceImage(){
- const indices=aiVoiceRange(),cards=indices.map(i=>({i,p:doc.panels[i],hints:aiSpeechHints(doc.panels[i]).slice(0,3)}));
- const button=$('#voice-ai-image');button.disabled=true;
- try{
+async function aiVoiceSheet(indices){
+  const cards=indices.map(i=>({i,p:doc.panels[i],hints:aiSpeechHints(doc.panels[i]).slice(0,3)}));
   const visible=cards.flatMap(({p})=>p.layers.filter(l=>l.visible&&l.kind==='image'));
-  await Promise.all(visible.map(l=>getImage(doc.assets[l.asset])?.decode().catch(()=>{throw Error('読み込めない画像があるので書き出せませんでした')})));
+  for(const id of new Set(visible.map(l=>l.asset)))await getImage(doc.assets[id])?.decode().catch(()=>{throw Error('読み込めない画像があるので書き出せませんでした')});
   const gutter=12,W=720,header=35,footer=cards.some(x=>x.hints.length)?156:0,cell=header+W+footer,cols=cards.length===1?1:2;
   const out=mk('canvas'),one=mk('canvas');one.width=one.height=W;
   out.width=W*cols+gutter*(cols+1);out.height=cell*Math.ceil(cards.length/cols)+gutter*(Math.ceil(cards.length/cols)+1);
@@ -2088,11 +2087,153 @@ async function aiVoiceImage(){
   });
   const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
   if(!blob)throw Error('コマ画像を作れませんでした');
+  return blob;
+}
+async function aiVoiceImage(){
+ const indices=aiVoiceRange(),button=$('#voice-ai-image');button.disabled=true;
+ try{
+  const blob=await aiVoiceSheet(indices);
   download(doc.title+'_AI用コマ'+(indices[0]+1)+(indices.length>1?'–'+(indices.at(-1)+1):'')+'.png',blob);
   voiceSay('コマ画像を保存しました。「依頼文をコピー」して、画像と一緒にAIに渡してください。');
  }catch(e){voiceSay(e.message)}finally{button.disabled=false}
 }
+// Build a handoff locally. Never send artwork or instructions to an AI service.
+const aiBatchSize=4;
+let aiBatchOrigin=null,aiBatchSelected=new Set(),aiBatchKnown=new Set(),aiBatchPackage=null,aiBatchBusy='';
+const aiBatchDialog=()=>$('#voice-ai-batch');
+const aiBatchSay=s=>$('#voice-ai-batch-status').textContent=s;
+function aiBatchPanelInfo(p){
+ const assets=p.layers.filter(l=>l.visible&&l.kind==='image'&&!l.noeReaction).map(l=>doc.assets[l.asset]?.name||'');
+ const names=[p.title,...assets].filter(s=>typeof s==='string'&&s.trim());
+ const thumb=names.some(s=>/サムネ|thumbnail|(?:^|[\s_.-])(?:thumb|cover)(?:$|[\s_.-])/i.test(s));
+ const rows=voiceRows(p),silent=Boolean(rows.length&&rows.every(r=>r.role==='skip'));
+ return {name:names[0]||'画像なし',reason:thumb?'サムネ候補':silent?'読み上げなし':''};
+}
+const aiBatchIndices=()=>doc.panels.map((p,i)=>aiBatchSelected.has(p.panelId)?i:-1).filter(i=>i>=0);
+function aiBatchDefaults(){
+ aiBatchKnown=new Set(doc.panels.map(p=>p.panelId));
+ aiBatchSelected=new Set(doc.panels.flatMap(p=>aiBatchPanelInfo(p).reason?[]:[p.panelId]));
+}
+function aiBatchRelease(){
+ aiBatchPackage=null;
+ $('#voice-ai-batch-files').replaceChildren();
+ $('#voice-ai-batch-ready').hidden=true;
+ $('#voice-ai-batch-prompt').hidden=true;
+ $('#voice-ai-batch-prompt').value='';
+}
+function aiBatchRefresh(){
+ const n=aiBatchIndices().length,busy=Boolean(aiBatchBusy);
+ $('#voice-ai-batch-count').textContent=doc.panels.length+'コマ中 '+n+'コマを渡す';
+ $('#voice-ai-batch-build').disabled=busy||!n;
+ $('#voice-ai-batch-close').disabled=busy;
+ for(const id of ['voice-ai-batch-default','voice-ai-batch-all','voice-ai-batch-copy'])$('#'+id).disabled=busy;
+ $('#voice-ai-batch-folder').hidden=typeof globalThis.showDirectoryPicker!=='function';
+ $('#voice-ai-batch-folder').disabled=busy;
+ for(const input of $('#voice-ai-batch-panels').querySelectorAll('input'))input.disabled=busy;
+ for(const button of $('#voice-ai-batch-files').querySelectorAll('button'))button.disabled=busy;
+}
+function aiBatchOptions(){
+ const source=[...$('#panels').querySelectorAll('canvas')];
+ for(const p of doc.panels)if(!aiBatchKnown.has(p.panelId)){aiBatchKnown.add(p.panelId);if(!aiBatchPanelInfo(p).reason)aiBatchSelected.add(p.panelId)}
+ $('#voice-ai-batch-panels').replaceChildren(...doc.panels.map((p,i)=>{
+  const f=aiBatchPanelInfo(p),label=mk('label',null,'voice-batch-panel'),check=mk('input');
+  check.type='checkbox';check.value=String(i);check.checked=aiBatchSelected.has(p.panelId);
+  check.setAttribute('aria-label',aiNames(i)+'を対象にする');
+  check.onchange=()=>{if(check.checked)aiBatchSelected.add(p.panelId);else aiBatchSelected.delete(p.panelId);aiBatchRelease();aiBatchSay('');aiBatchRefresh()};
+  const thumb=mk('canvas');thumb.width=thumb.height=50;thumb.setAttribute('aria-hidden','true');
+  if(source[i])thumb.getContext('2d').drawImage(source[i],0,0,50,50);
+  const detail=mk('span',null,'voice-batch-panel-label');
+  detail.append(mk('strong',aiNames(i)),mk('small',f.reason||f.name));
+  label.append(check,thumb,detail);label.title=f.name;
+  return label;
+ }));
+ aiBatchRefresh();
+}
+function aiBatchSafeName(name){
+ return name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim().slice(0,60)||'無題の漫画';
+}
+async function aiBatchPrepare(){
+ const selected=aiBatchIndices();
+ if(!selected.length||aiBatchBusy||!aiBatchDialog().open)return;
+ const origin=doc,title=aiBatchSafeName(doc.title),sheets=[],groups=[];
+ for(let i=0;i<selected.length;i+=aiBatchSize)groups.push(selected.slice(i,i+aiBatchSize));
+ aiBatchRelease();aiBatchBusy='prepare';aiBatchRefresh();
+ try{
+  for(const [order,indices] of groups.entries()){
+   aiBatchSay('画像を準備中… '+(order+1)+' / '+groups.length);
+   const blob=await aiVoiceSheet(indices);
+   if(doc!==origin||!aiBatchDialog().open)throw Error('作品が変わったため中止しました');
+   const numbers=indices.map(i=>String(i+1).padStart(2,'0'));
+   const name=String(order+1).padStart(2,'0')+'_コマ'+numbers.join('-')+'.png';
+   sheets.push({blob,name,label:numbers.join('・')});
+  }
+  const intro='対象：'+selected.map(i=>i+1).join('、')+' コマ目。\n添付PNG '+sheets.length+' 枚（'+sheets.map(x=>x.name).join('、')+'）をすべて確認して、対象コマ分をまとめた台本JSONを1つだけ返してください。対象外のコマは追加しないでください。\n\n';
+  const prompt=intro+aiVoicePrompt(selected);
+  const data={sheets,title,prompt,notes:{name:'依頼文.txt',blob:new Blob([prompt],{type:'text/plain;charset=utf-8'})}};
+  aiBatchPackage=data;
+  $('#voice-ai-batch-files').append(...sheets.map(f=>btn('コマ '+f.label+' のPNGを保存',()=>download(f.name,f.blob))),
+   btn('依頼文を保存',()=>download(data.notes.name,data.notes.blob)));
+  $('#voice-ai-batch-ready').hidden=false;
+  aiBatchSay(selected.length+'コマをPNG '+sheets.length+'枚にまとめました。');
+ }catch(e){aiBatchSay(e.message||'読み取り用の画像を用意できませんでした')}
+ finally{aiBatchBusy='';aiBatchRefresh()}
+}
+async function aiBatchCopy(){
+ if(!aiBatchPackage)return;
+ const {prompt}=aiBatchPackage;
+ try{await navigator.clipboard.writeText(prompt);aiBatchSay('依頼文をコピーしました。PNGと一緒にAIへ渡してください。')}
+ catch{
+  const t=$('#voice-ai-batch-prompt');t.hidden=false;t.value=prompt;t.focus();t.select();
+  aiBatchSay('選択した依頼文をコピーして、PNGと一緒にAIへ渡してください。');
+ }
+}
+async function aiBatchFolder(){
+ const data=aiBatchPackage;if(!data||aiBatchBusy)return;
+ let saved=0;
+ const files=[...data.sheets,data.notes];
+ aiBatchBusy='save';aiBatchRefresh();
+ try{
+  // The directory picker starts directly from the click. No folder is modified before consent.
+  const root=await globalThis.showDirectoryPicker({mode:'readwrite'});
+  const folderName='AIセリフ読み取り_'+data.title+'_'+new Date().toISOString().slice(0,10)+'_'+uid().slice(0,7);
+  const folder=await root.getDirectoryHandle(folderName,{create:true});
+  for(const f of files){
+   aiBatchSay((saved+1)+' / '+files.length+' 件を保存中…');
+   let file;
+   try{
+    file=await folder.getFileHandle(f.name);
+   }catch(e){if(e.name!=='NotFoundError')throw e}
+   if(file)throw Error('同じファイル名があるため上書きしませんでした');
+   file=await folder.getFileHandle(f.name,{create:true});
+   const stream=await file.createWritable();
+   try{await stream.write(f.blob);await stream.close();saved++}
+   catch(e){try{await stream.abort()}catch{}throw e}
+  }
+  aiBatchSay('「'+folderName+'」にPNG '+data.sheets.length+'枚と依頼文を保存しました。');
+ }catch(e){
+  if(e.name==='AbortError'&&!saved)aiBatchSay('フォルダーを選ばなかったので、ファイルは保存していません。');
+  else aiBatchSay('まとめて保存できませんでした'+(saved?'（'+saved+'件は保存済み）':'')+'。下のボタンから個別に保存できます。');
+ }finally{aiBatchBusy='';aiBatchRefresh()}
+}
+function setupAiBatch(){
+ const modal=aiBatchDialog();
+ $('#voice-ai-batch-open').onclick=()=>{
+  if(aiBatchBusy||recording)return;
+  if(aiBatchOrigin!==doc){aiBatchOrigin=doc;aiBatchDefaults()}
+  aiBatchOptions();aiBatchSay('');modal.showModal();
+ };
+ $('#voice-ai-batch-close').onclick=()=>{if(!aiBatchBusy)modal.close()};
+ modal.addEventListener('cancel',e=>{if(aiBatchBusy)e.preventDefault()});
+ modal.addEventListener('close',()=>{aiBatchRelease();aiBatchSay('')});
+ $('#voice-ai-batch-default').onclick=()=>{aiBatchDefaults();aiBatchRelease();aiBatchOptions();aiBatchSay('')};
+ $('#voice-ai-batch-all').onclick=()=>{aiBatchSelected=new Set(doc.panels.map(p=>p.panelId));aiBatchRelease();aiBatchOptions();aiBatchSay('')};
+ $('#voice-ai-batch-build').onclick=aiBatchPrepare;
+ $('#voice-ai-batch-copy').onclick=aiBatchCopy;
+ $('#voice-ai-batch-folder').onclick=aiBatchFolder;
+}
+
 function aiVoiceSetup(){
+ setupAiBatch();
  const details=$('#voice-ai-detail'),button=$('#voice-ai-toggle');
  button.prepend(uiIcon('auto'));
  button.onclick=()=>{details.hidden=!details.hidden;button.setAttribute('aria-expanded',String(!details.hidden));if(!details.hidden)aiVoiceScope()};

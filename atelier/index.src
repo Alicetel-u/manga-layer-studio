@@ -67,6 +67,7 @@
    <div class="voice-sheet-head"><h3>読み上げるセリフ</h3><button type="button" id="voice-add">＋ セリフを追加</button></div>
    <div class="voice-ai" aria-label="漫画からセリフを読む">
  <button id="voice-ai-toggle" type="button" class="voice-ai-launch" aria-expanded="false" aria-controls="voice-ai-detail">AIでセリフを読む</button>
+ <button id="voice-ai-batch-open" type="button" aria-haspopup="dialog">本文をまとめて渡す</button>
  <button id="voice-ai-in" type="button">台本を読み込む</button>
  <div id="voice-ai-detail" hidden>
   <p>画像をAIに渡し、返ってきた台本を読み込みます。</p>
@@ -102,6 +103,17 @@
   <ul id="voice-review-list" aria-label="コマ順のセリフ一覧"></ul>
  </section>
  <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-review-confirm" hidden>一括確定</button><button type="button" id="voice-review-jobs" hidden>生成指示を書き出す</button><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
+</dialog>
+<dialog id="voice-ai-batch" aria-labelledby="voice-ai-batch-title">
+ <div class="voice-batch-top"><div><h2 id="voice-ai-batch-title">本文をまとめて渡す</h2><p id="voice-ai-batch-count" class="muted"></p></div><button type="button" id="voice-ai-batch-close">閉じる</button></div>
+ <div class="voice-batch-select"><button type="button" id="voice-ai-batch-default">本文だけ</button><button type="button" id="voice-ai-batch-all">すべて選ぶ</button></div>
+ <div id="voice-ai-batch-panels" aria-label="AIへ渡すコマを選ぶ"></div>
+ <div class="voice-batch-actions"><button type="button" id="voice-ai-batch-build" class="main">画像と依頼文を用意</button><span id="voice-ai-batch-status" role="status"></span></div>
+ <section id="voice-ai-batch-ready" aria-label="用意したファイル" hidden>
+  <div class="voice-batch-actions"><button type="button" id="voice-ai-batch-folder">フォルダーにまとめて保存</button><button type="button" id="voice-ai-batch-copy">依頼文をコピー</button></div>
+  <div id="voice-ai-batch-files" aria-label="個別にダウンロード"></div>
+  <textarea id="voice-ai-batch-prompt" aria-label="セリフ読み取りの依頼文" readonly hidden></textarea>
+ </section>
 </dialog>
 <dialog id="split-dialog" aria-labelledby="split-title">
  <h2 id="split-title">分解PNGを戻す</h2>
