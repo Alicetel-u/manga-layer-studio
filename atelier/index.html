@@ -416,6 +416,17 @@ textarea{overscroll-behavior:contain}
 .voice-se-credits{margin-top:12px;color:var(--sub);font-size:11px}
 .voice-se-credits ul{padding-left:16px}
 .voice-se-credits a{color:var(--warm)}
+
+#movie-crop-check{padding:8px 10px;margin-block:8px;border:1px solid #60506c;border-radius:10px;background:#2c2533}
+#movie-crop-title{margin:0 0 5px;font-size:13px;color:#edd7ff}
+#movie-crop-issues{list-style:none;display:grid;gap:4px;max-height:min(26dvh,175px);overflow:auto;padding:0;margin:0}
+#movie-crop-note,#movie-crop-hint{font-size:11px;line-height:1.55;color:var(--sub);margin:5px 0 0}
+#movie-crop-detail:not([hidden]){display:grid;grid-template-columns:minmax(92px,155px) minmax(0,1fr);gap:9px;align-items:center;margin-top:8px}
+#movie-crop-frame{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:6px;background:#211c25}
+#movie-crop-location{font-weight:650;margin:0;color:#ffcfdf}
+#movie-crop-detail button{margin:6px 4px 0 0}
+#movie-crop-pin{background:#403253;color:#f4e6ff}
+.crop-check-layer{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sub);margin-top:8px}
 </style></head><body>
 <header><div class="brand"><b class="logo">コ</b><div><strong>コマアトリエ</strong></div></div><div class="doc"><span>作品</span><div class="doc-title-line"><input id="title" aria-label="作品名" maxlength="70"><small id="autosave-state" aria-live="polite">自動保存を確認中…</small></div></div><nav><button id="undo" title="Ctrl+Z">↶ 戻す</button><button id="redo" title="Ctrl+Shift+Z" aria-label="やり直す">↷</button><button id="open">開く</button><button id="save">保存</button><button type="button" id="voice-open" aria-haspopup="dialog">音声編集</button><button id="export">PNGを書き出す</button><button type="button" class="main" id="export-motion" aria-haspopup="dialog">動画を書き出す</button></nav></header>
 <section id="autosave-resume" aria-labelledby="autosave-resume-title" hidden>
@@ -583,6 +594,18 @@ textarea{overscroll-behavior:contain}
   <h3 id="movie-voice-title" aria-live="polite"></h3>
   <ul id="movie-voice-issues"></ul>
   <p>行を選ぶと音声編集へ移動します。そのまま書き出す場合、未完了の行だけ読み上げません。</p>
+ </section>
+ <section id="movie-crop-check" aria-labelledby="movie-crop-title" hidden>
+  <h3 id="movie-crop-title" aria-live="polite"></h3>
+  <ul id="movie-crop-issues" aria-label="文字切れの箇所"></ul>
+  <div id="movie-crop-detail" hidden>
+   <canvas id="movie-crop-frame" width="720" height="720" aria-label="文字が切れる瞬間"></canvas>
+   <div><p id="movie-crop-location"></p><p id="movie-crop-hint"></p>
+    <button type="button" id="movie-crop-pin">文字だけ固定</button>
+    <button type="button" id="movie-crop-edit">編集で位置を直す</button>
+   </div>
+  </div>
+  <p id="movie-crop-note">吹き出し・漫画文字のレイヤーが対象です。1枚絵に描き込まれた文字は別途ご確認ください。</p>
  </section>
  <progress id="movie-progress" max="1" value="0" aria-label="動画の書き出し進捗" hidden></progress>
  <p id="movie-feedback" role="status" aria-live="polite"></p>
@@ -1276,6 +1299,12 @@ editor=function(){
   }
   c.insertBefore(area,actions.nextSibling);
  }
+ if(l.kind==='image'&&!l.noeReaction){
+  const label=mk('label',null,'crop-check-layer'),box=mk('input');
+  box.type='checkbox';box.checked=captionLayer(l);box.onchange=()=>change(()=>l.captionCheck=box.checked);
+  label.append(box,document.createTextNode('文字切れチェックの対象'));c.append(label);
+ }
+ if(l.framePin)c.append(btn('文字の固定を解除',()=>change(()=>delete l.framePin,'文字の固定を解除しました')));
  if(l.kind==='image')c.append(btn(doc.assets[l.asset].favorite?'★ 登録を解除':'☆ よく使う素材に登録',favorite));
 };
 const assetOK=a=>a&&typeof a.name==='string'&&Number.isFinite(a.w)&&a.w>0&&a.w<=7000&&Number.isFinite(a.h)&&a.h>0&&a.h<=7000&&typeof a.src==='string'&&/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=\s]+$/i.test(a.src);
@@ -1283,6 +1312,7 @@ const numeric={x:[-360,1080],y:[-360,1080],w:[20,1440],h:[20,1440],angle:[-360,3
 function okayLayer(l,assets,ids){
  if(l?.noeReaction!==undefined&&(l?.kind!=='image'||!kaReactionSpec(l.noeReaction)||l.asset!==kaReactionSpec(l.noeReaction).asset))throw Error('リアクション素材の指定が不正です');
  if(!l||typeof l.id!=='string'||ids.has(l.id)||!['image','speech','effect'].includes(l.kind)||typeof l.name!=='string'||typeof l.visible!=='boolean'||!['背景','中景','前景','画面固定'].includes(l.depth))throw Error('レイヤー形式が不正です');
+ if((l.framePin!==undefined&&typeof l.framePin!=='boolean')||(l.captionCheck!==undefined&&typeof l.captionCheck!=='boolean'))throw Error('文字切れチェックの設定が不正です');
  ids.add(l.id);
  for(const [k,[a,b]] of Object.entries(numeric))if(!Number.isFinite(l[k])||l[k]<a||l[k]>b)throw Error('範囲外: '+k);
  if(l.motion!==undefined&&!Object.hasOwn(OBJ,l.motion))throw Error('個別モーションが不正です');
@@ -1464,6 +1494,7 @@ function motionLayers(p,t,cameraOnly=false){
  if(mode==='lift'||mode==='drop'){cy=(.10-.21*e)*s*(mode==='lift'?1:-1);cz=(.026+.05*e)*s}
  const zoom=new Map();
  const posed=p.layers.map(l=>{
+  if(l.framePin)return l; // Do not change the other layers’ depth or the automatic camera focus.
   if(fixedLayer(l))return l.bindEffect?l:animateLayer(p,l,l,u,1,cameraOnly);
   // Each layer is placed at a distinct distance from one perspective camera.
   const Z=layerZ(l,actors);
@@ -1479,7 +1510,7 @@ function motionLayers(p,t,cameraOnly=false){
   return l.bindEffect?projected:animateLayer(p,l,projected,u,z,cameraOnly);
  });
  for(let i=0;i<posed.length;i++){
-  const v=posed[i];if(!v.bindEffect)continue;
+  const v=posed[i];if(!v.bindEffect||v.framePin)continue;
   const src=posed.find(l=>l.id===v.bindEffect.from),dst=posed.find(l=>l.id===v.bindEffect.to);
   const original=p.layers[i],z=zoom.get(v.id)||1;
   if(!src||!dst){posed[i]=animateLayer(p,original,v,u,z,cameraOnly);continue}
@@ -1729,7 +1760,7 @@ function renderMovieVoiceCheck(selection){
  const section=$('#movie-voice-check'),list=$('#movie-voice-issues');
  section.hidden=issues.length===0||Boolean(movieJob);
  $('#movie-voice-title').textContent='音声を確認：'+issues.length+' 件';
- $('#movie-start').textContent=issues.length?'そのまま書き出す':'書き出し開始';
+ refreshMovieStart();
  list.replaceChildren(...issues.map(issue=>{
   const row=mk('li'),jump=btn(null,()=>openMovieVoiceIssue(issue),'movie-voice-jump');
   const label=mk('strong',aiNames(issue.idx)+'・'+issue.caption);
@@ -1739,6 +1770,175 @@ function renderMovieVoiceCheck(selection){
   jump.disabled=recording||voiceBusy;
   row.append(jump);return row;
  }));
+}
+
+// Pixel-aware text bounds. PNG layers are measured from alpha once (not from the file border).
+const cropEdges=['左','右','上','下'];
+const cropAlpha=new WeakMap();
+function captionLayer(l){
+ if(l.noeReaction)return false;
+ if(l.kind==='speech'||l.kind==='effect')return true;
+ if(l.captionCheck!==undefined)return l.captionCheck;
+ const name=l.name+' '+(doc.assets[l.asset]?.name||'');
+ return l.kaSplitRole==='bubble'||l.kaSplitRole==='effect'||
+  /吹き出し|吹出し|フキダシ|漫画文字|文字|セリフ|字幕|擬音|オノマトペ|精神一倒|(?:^|[\s._-])(?:bubble|speech|caption|text|lettering|onomatopoeia|sfx)(?:$|[\s._-])/i.test(name);
+}
+function cropHull(pts){
+ if(pts.length<=2)return pts;
+ pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ const half=list=>{const out=[];for(const p of list){
+  while(out.length>1){
+   const a=out.at(-2),b=out.at(-1);
+   if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0]))break;
+   out.pop();
+  }
+  out.push(p);
+ }out.pop();return out};
+ return [...half(pts),...half([...pts].reverse())];
+}
+async function cropImagePoints(l,g){
+ const im=getImage(doc.assets[l.asset]);
+ if(!im)throw Error('画像が見つかりません');
+ if(!cropAlpha.has(im)){
+  const promise=(async()=>{
+   await im.decode();
+   const scale=Math.min(1,900/Math.max(im.naturalWidth,im.naturalHeight)),
+    w=g.canvas.width=Math.max(1,Math.round(im.naturalWidth*scale)),h=g.canvas.height=Math.max(1,Math.round(im.naturalHeight*scale));
+   g.clearRect(0,0,w,h);g.drawImage(im,0,0,w,h);
+   const a=g.getImageData(0,0,w,h).data,pts=[];
+   for(let y=0;y<h;y++){
+    const row=y*w*4;let lo=0,hi=w-1;
+    while(lo<w&&a[row+lo*4+3]<12)lo++;
+    if(lo===w)continue;
+    while(hi>lo&&a[row+hi*4+3]<12)hi--;
+    for(const x of [lo,hi+1])for(const z of [y,y+1])pts.push([x/w-.5,z/h-.5]);
+   }
+   return cropHull(pts);
+  })().catch(e=>{cropAlpha.delete(im);throw e});
+  cropAlpha.set(im,promise);
+ }
+ return cropAlpha.get(im);
+}
+function cropLocalText(l,g){
+ const out=[],rect=(x0,y0,x1,y1)=>out.push([x0,y0],[x0,y1],[x1,y0],[x1,y1]);
+ const lines=(l.text||'').split('\n').slice(0,10),f=effectiveFont(g,l,lines),w=l.w,h=l.h;
+ if(l.kind==='speech'){
+  // Same balloon body, 4 px outline, and triangle tail as paint().
+  for(let i=0;i<(l.shape==='burst'?28:64);i++){
+   const burst=l.shape==='burst',a=i*Math.PI*2/(burst?28:64),r=burst&&i%2?.82:1;
+   out.push([Math.cos(a)*(w*r/2+2),Math.sin(a)*(h*r/2+2)]);
+  }
+  for(const [x,y] of [[-w*.30,h*.25],[-w*.37,h*.70],[-w*.10,h*.39]])rect(x-2,y-2,x+2,y+2);
+ }
+ g.textAlign='center';g.textBaseline='middle';
+ lines.forEach((line,i)=>{
+  if(!line.trim())return;
+  const m=g.measureText(line),edge=l.kind==='effect'?Math.max(6,f*.25)/2:0,y=(i-(lines.length-1)/2)*f*.99+f*.04;
+  rect(-m.actualBoundingBoxLeft-edge,y-m.actualBoundingBoxAscent-edge,m.actualBoundingBoxRight+edge,y+m.actualBoundingBoxDescent+edge);
+ });
+ return out;
+}
+function cropAmounts(l,points,g){
+ if(!l.visible||l.opacity<.045)return [0,0,0,0];
+ const a=l.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),image=l.kind==='image';
+ const pts=image?points:cropLocalText(l,g);
+ let left=0,right=0,top=0,bottom=0;
+ for(const [x,y] of pts){
+  const dx=image?x*l.w:x,dy=image?y*l.h:y,X=l.x+dx*c-dy*s,Y=l.y+dx*s+dy*c;
+  left=Math.max(left,-X);right=Math.max(right,X-720);top=Math.max(top,-Y);bottom=Math.max(bottom,Y-720);
+ }
+ return [left,right,top,bottom];
+}
+let movieCropEpoch=0,movieCropBusy=false,movieCropRows=[];
+function refreshMovieStart(){
+ const b=$('#movie-start');
+ b.textContent=!$('#movie-voice-check').hidden||movieCropRows.length?'そのまま書き出す':'書き出し開始';
+ if(!movieJob)b.disabled=movieCropBusy;
+}
+function cropMovePossible(p,l){return !l.framePin&&(!!l.bindEffect||layerPreset(p,l)!=='none'||!fixedLayer(l)&&resolvedCamera(p)!=='hold')}
+function showCropDetail(item){
+ const {p,l,frame,where,staticClip,canPin,idx}=item;
+ const detail=$('#movie-crop-detail'),g=$('#movie-crop-frame').getContext('2d');
+ const secs=frame/movieFps;
+ drawMotion(g,secs,p);
+ g.save();g.fillStyle='#ff5c77';
+ for(const j of where){
+  const marks=[[0,0,5,720],[715,0,5,720],[0,0,720,5],[0,715,720,5]];
+  g.fillRect(...marks[j]);
+ }
+ g.restore();
+ detail.hidden=false;
+ $('#movie-crop-location').textContent=aiNames(idx)+'・'+secs.toFixed(2)+'秒・'+where.map(j=>cropEdges[j]).join('／')+'端';
+ $('#movie-crop-hint').textContent=staticClip?'動かす前の位置でも切れます。編集で位置を内側に動かしてください。':'絵の動きを保ったまま、この文字だけ固定できます。';
+ const pin=$('#movie-crop-pin');pin.hidden=!canPin||staticClip;
+ pin.onclick=()=>{
+  if(recording||doc.panels[idx]!==p||!p.layers.includes(l))return;
+  change(()=>l.framePin=true,'文字だけ画面に固定しました。戻すで取り消せます。');
+  const notice='「'+cropLayerName(l)+'」を固定しました。';
+  movieSettings();runMovieCropCheck(notice);
+ };
+ $('#movie-crop-edit').onclick=()=>{
+  if(recording||doc.panels[idx]!==p||!p.layers.includes(l))return;
+  motionReset(false);doc.active=idx;selected=l.id;sync();$('#movie-dialog').close();
+  canvas.scrollIntoView({block:'center',behavior:'instant'});
+  status('文字レイヤーを選びました。キャンバスで位置を調整してください。');
+ };
+}
+function cropLayerName(l){return (l.kind==='image'?l.name:l.text||l.name).trim().replace(/\s+/g,' ').slice(0,64)}
+async function runMovieCropCheck(notice=''){
+ const origin=doc,token=++movieCropEpoch,dialog=$('#movie-dialog'),selection=movieSelection();
+ const g=mk('canvas').getContext('2d',{willReadFrequently:true}),m=mk('canvas').getContext('2d');
+ const section=$('#movie-crop-check'),title=$('#movie-crop-title'),list=$('#movie-crop-issues');
+ const current=()=>token===movieCropEpoch&&doc===origin&&dialog.open&&!movieJob;
+ const steps=sequenceSteps(selection.panels,selection.mode,!selection.single),items=[];
+ movieCropBusy=true;movieCropRows=[];section.hidden=false;title.textContent='文字切れを確認中…';
+ list.replaceChildren();$('#movie-crop-detail').hidden=true;refreshMovieStart();
+ let assessed=0,failed=0,deadline=performance.now()+18;
+ try{
+  await new Promise(r=>setTimeout(r,0));
+  for(let i=0;i<steps.length;i++){
+   if(!current())return;
+   const {p,hold}=steps[i],idx=selection.first-1+i,candidates=[];
+   for(const [li,l] of p.layers.entries()){
+    if(!l.visible||l.opacity<.045||!captionLayer(l))continue;
+    let points=null;
+    if(l.kind==='image'){
+     try{points=await cropImagePoints(l,g)}catch{failed++;continue}
+     if(!points.length)continue;
+    }
+    const canPin=cropMovePossible(p,l),staticClip=cropAmounts(l,points,m).some(v=>v>1.25);
+    candidates.push({li,l,points,canPin,staticClip,weight:0,frame:0,where:[]});assessed++;
+   }
+   if(!candidates.length)continue;
+   const base=kaBaseVoiceDuration(p),last=Math.min(hold-1,Math.ceil(base*movieFps));
+   const moving=candidates.some(k=>k.canPin);
+   for(let f=0;f<=(moving?last:0);f++){
+    const poses=motionLayers(p,Math.min(f/movieFps,base));
+    for(const c of candidates){
+     if(f&&!c.canPin)continue;
+     const amt=cropAmounts(poses[c.li],c.points,m),weight=Math.max(...amt);
+     // Ignore subpixel antialiasing; jump to the clearest frame of the cut.
+     if(weight>c.weight&&weight>1.25){
+      c.weight=weight;c.frame=f;c.where=amt.flatMap((x,j)=>x>1.25?[j]:[]);
+     }
+    }
+    if(performance.now()>deadline){
+     await new Promise(r=>setTimeout(r,0));deadline=performance.now()+18;
+     if(!current())return;
+    }
+   }
+   items.push(...candidates.filter(c=>c.weight).map(({l,canPin,staticClip,frame,where})=>({p,l,idx,frame,where,canPin,staticClip})));
+  }
+  if(!current())return;
+  movieCropRows=items;
+  title.textContent=(notice?notice+' ':'')+(items.length?'文字切れ：'+items.length+'件':assessed?'文字切れなし（'+assessed+'レイヤー）':'確認対象の文字レイヤーなし')+(failed?'・読み込めない画像 '+failed+'件':'');
+  list.replaceChildren(...items.map(item=>{
+   const li=mk('li'),b=btn(null,()=>showCropDetail(item),'movie-voice-jump');
+   b.append(mk('strong',aiNames(item.idx)+'・'+cropLayerName(item.l)),mk('span',item.where.map(x=>cropEdges[x]).join('／')+'端・'+(item.frame/movieFps).toFixed(2)+'秒','movie-voice-state'),mk('span','›','movie-voice-arrow'));
+   li.append(b);return li;
+  }));
+ }catch(e){if(current())title.textContent='文字切れを確認できませんでした。プレビューでご確認ください。'}
+ finally{if(token===movieCropEpoch){movieCropBusy=false;refreshMovieStart()}}
 }
 
 function movieSettings(){
@@ -1956,16 +2156,17 @@ function movieSetup(){
   if(recording)return;
   if(voiceBusy){status('音声の生成が終わってから書き出してください');return}
   $('#movie-feedback').textContent='';$('#movie-progress').hidden=true;
-  movieSettings();dialog.showModal();
+  movieSettings();dialog.showModal();runMovieCropCheck();
  };
- for(const id of ['movie-scope','movie-size','movie-format'])$('#'+id).onchange=movieSettings;
+ for(const id of ['movie-scope','movie-size','movie-format'])$('#'+id).onchange=()=>{movieSettings();runMovieCropCheck()};
+ dialog.addEventListener('close',()=>{movieCropEpoch++;movieCropBusy=false;movieCropRows=[];$('#movie-crop-detail').hidden=true;refreshMovieStart()});
  $('#movie-close').onclick=()=>{
   if(movieJob){movieJob.cancelled=true;$('#movie-feedback').textContent='中止しています…';return}
   dialog.close();
  };
  dialog.addEventListener('cancel',e=>{if(movieJob){e.preventDefault();$('#movie-close').click()}});
  $('#movie-start').onclick=()=>{
-  if(recording)return;
+  if(recording||movieCropBusy)return;
   if(voiceBusy){$('#movie-feedback').textContent='音声の生成が終わってから書き出してください';return}
   motionReset();
   const options=movieSelection();

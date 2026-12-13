@@ -166,6 +166,18 @@
   <ul id="movie-voice-issues"></ul>
   <p>行を選ぶと音声編集へ移動します。そのまま書き出す場合、未完了の行だけ読み上げません。</p>
  </section>
+ <section id="movie-crop-check" aria-labelledby="movie-crop-title" hidden>
+  <h3 id="movie-crop-title" aria-live="polite"></h3>
+  <ul id="movie-crop-issues" aria-label="文字切れの箇所"></ul>
+  <div id="movie-crop-detail" hidden>
+   <canvas id="movie-crop-frame" width="720" height="720" aria-label="文字が切れる瞬間"></canvas>
+   <div><p id="movie-crop-location"></p><p id="movie-crop-hint"></p>
+    <button type="button" id="movie-crop-pin">文字だけ固定</button>
+    <button type="button" id="movie-crop-edit">編集で位置を直す</button>
+   </div>
+  </div>
+  <p id="movie-crop-note">吹き出し・漫画文字のレイヤーが対象です。1枚絵に描き込まれた文字は別途ご確認ください。</p>
+ </section>
  <progress id="movie-progress" max="1" value="0" aria-label="動画の書き出し進捗" hidden></progress>
  <p id="movie-feedback" role="status" aria-live="polite"></p>
  <div class="dialog-actions"><button type="button" id="movie-close">閉じる</button><button type="button" class="main" id="movie-start">書き出し開始</button></div>
