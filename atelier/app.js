@@ -957,8 +957,9 @@ async function playFrom(i){
  if(recording||!doc.panels[i])return false;
  motionReset(false);
  const origin=doc, stamp=bgmSession;
- if(panelSeClips(doc.panels[i]).length){
-  try{await voiceAudioContext().resume();await Promise.allSettled(panelSound(doc.panels[i]).map(({src})=>voiceDecode(src)))}catch{}
+ const firstClips=panelSound(doc.panels[i]);
+ if(firstClips.length){
+  try{await voiceAudioContext().resume();await Promise.allSettled(firstClips.map(clip=>decodeBalanced(clip)))}catch{}
  }
  if(stamp!==bgmSession||doc!==origin||recording)return false;
  if(doc.bgm?.volume){
@@ -1061,7 +1062,7 @@ function playSequenceStep(){
  const upcoming=sequencePlan[doc.active+1];
  if(upcoming){
   preparePanel(upcoming.p).catch(()=>{});
-  if(upcoming.clips.length)for(const {src} of upcoming.clips)try{voiceDecode(src).catch(()=>{})}catch{}
+  if(upcoming.clips.length)for(const clip of upcoming.clips)decodeBalanced(clip).catch(()=>{})
  }
 }
 
@@ -1329,7 +1330,7 @@ function movieSettings(){
  const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0),hasBgm=!single&&doc.bgm?.volume;
  const seCount=steps.reduce((n,v)=>n+v.clips.filter(x=>x.se).length,0),
   seWaiting=panels.filter(p=>p.seCues?.after&&!voiceSchedule(p).list.length).length;
- $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||seCount||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'')+(seCount?' ／ 効果音 '+seCount+'件':'')+(seWaiting?' ／ セリフ待ちのSE '+seWaiting+'件（鳴りません）':'');
+ $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||seCount||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'')+(seCount?' ／ 効果音 '+seCount+'件':'')+(seWaiting?' ／ セリフ待ちのSE '+seWaiting+'件（鳴りません）':'')+(voices||seCount?' ／ 音量自動調整':'');
  renderMovieVoiceCheck(selection);
 }
 // BGM is part of the project. A reusable default stays in this browser only.
@@ -1483,21 +1484,22 @@ function bgmSetup(){
 // Continuous time in seconds, shared by playback and every encoding chunk.
 // Duck slightly before speech and paper; merge touching windows to avoid pumping.
 function bgmEnvelope(steps,volume){
- const windows=[];let cursor=0;
+ const windows=[],base=volume/100;let cursor=0;
  for(const {clips,frames} of steps){
   for(const clip of clips){
    const at=cursor+clip.at, length=clip.duration??(clip.src===turnSound?turnLength/movieFps:0);
    if(length<=0)continue;
-   const win={start:Math.max(0,at-.055),low:at,until:at+length,end:at+length+.105,factor:(clip.src===turnSound||clip.se)?0.48:0.28};
+   const paper=clip.src===turnSound,duck=Math.min(base*(paper?0.46:0.24),paper?0.22:clip.se?0.12:0.15);
+   const win={start:Math.max(0,at-.055),low:at,until:at+length,end:at+length+.105,duck};
    const prev=windows.at(-1);
-   if(prev&&win.start<=prev.end){prev.until=Math.max(prev.until,win.until);prev.end=Math.max(prev.end,win.end);prev.factor=Math.min(prev.factor,win.factor)}
+   if(prev&&win.start<=prev.end){prev.until=Math.max(prev.until,win.until);prev.end=Math.max(prev.end,win.end);prev.duck=Math.min(prev.duck,win.duck)}
    else windows.push(win);
   }
   cursor+=frames/movieFps;
  }
- const base=volume/100, points=[{t:0,value:base}];
+ const points=[{t:0,value:base}];
  for(const w of windows){
-  points.push({t:w.start,value:base},{t:w.low,value:base*w.factor},{t:w.until,value:base*w.factor},{t:w.end,value:base});
+  points.push({t:w.start,value:base},{t:w.low,value:w.duck},{t:w.until,value:w.duck},{t:w.end,value:base});
  }
  return points;
 }
@@ -1558,9 +1560,9 @@ async function movieMix(clips,frames,music=null,offset=0){
  const length=frames*(movieRate/movieFps), c=new OfflineAudioContext(2,length,movieRate);
  if(!music&&!clips.length)return c.createBuffer(2,length,movieRate);
  if(music)startBgm(c,c.destination,music.buffer,music.points,offset,0,frames/movieFps);
- for(const {src,at} of clips){
-  const buffer=await voiceDecode(src,c), node=c.createBufferSource();
-  node.buffer=buffer;node.connect(c.destination);node.start(at);
+ for(const clip of clips){
+  const buffer=await decodeBalanced(clip,c), node=c.createBufferSource();
+  node.buffer=buffer;node.connect(c.destination);node.start(clip.at);
  }
  return await c.startRendering();
 }
@@ -1644,7 +1646,7 @@ async function exportMotion(){
  try{
   const ac=hasVoice?voiceAudioContext():null;
   if(ac)await ac.resume();
-  const buffers=ac?await Promise.all(voices.map(x=>voiceDecode(x.src,ac))):[];
+  const buffers=ac?await Promise.all(voices.map(x=>decodeBalanced(x,ac))):[];
   await Promise.all(p.layers.filter(l=>l.kind==='image'&&l.visible).map(l=>getImage(doc.assets[l.asset])?.decode()));
   await kaReactionPrepare(p);
   let frameAssets=doc.assets;
@@ -1836,7 +1838,7 @@ function panelSeClips(p,voices=voiceSchedule(p).list){
  return list;
 }
 function panelSound(p,voices=voiceSchedule(p).list){
- return [...voices.map(({r,at})=>({src:r.audio.src,at,duration:r.audio.seconds})),...panelSeClips(p,voices)].sort((a,b)=>a.at-b.at);
+ return [...voices.map(({r,at})=>({src:r.audio.src,at,duration:r.audio.seconds,voice:true})),...panelSeClips(p,voices)].sort((a,b)=>a.at-b.at);
 }
 const seTail=clips=>clips.reduce((end,v)=>v.se?Math.max(end,v.at+v.duration+.035):end,0);
 const voiceDuration=p=>Math.max(kaBaseVoiceDuration(p),kaReactionEnd(p),seTail(panelSeClips(p)));
@@ -1851,6 +1853,58 @@ function voiceDecode(src,context=voiceAudioContext()){
  const promise=context.decodeAudioData(raw.buffer).catch(e=>{voiceCache.delete(src);throw e});
  voiceCache.set(src,promise);return promise;
 }
+// Work on a playback copy; saved WAVs and the user's BGM setting are never changed.
+const balanceCache=new WeakMap();
+const balanceProfiles={
+ speech:{rms:.13,knee:.38,peak:.58,maxGain:4},
+ se:{rms:.125,knee:.15,peak:.25,maxGain:3},
+ paper:{rms:.06,knee:.12,peak:.19,maxGain:1.4}
+};
+function clipKind(clip){
+ if(clip.src===turnSound)return 'paper';
+ if(clip.se)return 'se';
+ return clip.voice||clip.r?'speech':null;
+}
+function activeAudioLevel(channels,rate){
+ // 20 ms windows: exclude lead-in, pauses, and very quiet tails from the estimate.
+ const width=Math.max(1,Math.round(rate*.02)),blocks=[];let loudest=0,max=0;
+ for(let i=0;i<channels[0].length;i+=width){
+  const end=Math.min(channels[0].length,i+width);let sum=0;
+  for(const c of channels)for(let j=i;j<end;j++){const x=c[j];sum+=x*x;max=Math.max(max,Math.abs(x))}
+  const n=(end-i)*channels.length,pow=sum/n;
+  blocks.push({pow,n});loudest=Math.max(loudest,pow);
+ }
+ const gate=Math.max(10**(-55/10),loudest*.0225);
+ let total=0,count=0;
+ for(const {pow,n} of blocks)if(pow>=gate){total+=pow*n;count+=n}
+ return {rms:count?Math.sqrt(total/count):0,peak:max};
+}
+function balanceClip(buffer,kind,context){
+ if(!kind)return buffer;
+ let versions=balanceCache.get(buffer);
+ if(!versions){versions=new Map();balanceCache.set(buffer,versions)}
+ if(versions.has(kind))return versions.get(kind);
+ const profile=balanceProfiles[kind],channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+ const {rms,peak}=activeAudioLevel(channels,buffer.sampleRate);
+ if(!rms&&!peak){versions.set(kind,buffer);return buffer}
+ const gain=rms?clamp(profile.rms/rms,.1,profile.maxGain):1;
+ if(Math.abs(gain-1)<.005&&peak<=profile.knee){versions.set(kind,buffer);return buffer}
+ const out=context.createBuffer(buffer.numberOfChannels,buffer.length,buffer.sampleRate);
+ const dest=channels.map((_,i)=>out.getChannelData(i)),room=profile.peak-profile.knee;
+ for(let j=0;j<buffer.length;j++){
+  let v=0;
+  for(const c of channels)v=Math.max(v,Math.abs(c[j])*gain);
+  // A linked soft knee keeps short transients from burying the body of the sound.
+  const factor=v<=profile.knee?gain:gain*(profile.knee+room*(1-Math.exp(-(v-profile.knee)/room)))/v;
+  for(let i=0;i<channels.length;i++)dest[i][j]=channels[i][j]*factor;
+ }
+ versions.set(kind,out);return out;
+}
+async function decodeBalanced(clip,context=voiceAudioContext()){
+ const raw=await voiceDecode(clip.src??clip.r.audio.src,context);
+ return balanceClip(raw,clipKind(clip),context);
+}
+
 function voiceStop(nodes){
  for(const n of nodes){try{n.stop()}catch{}try{n.disconnect()}catch{}}
  nodes.length=0;
@@ -1860,7 +1914,7 @@ function stopBoardVoices(){boardEpoch++;voiceStop(boardNodes)}
 async function playVoiceList(list,nodes,current,offset=0){
  if(!list.length)return;
  const c=voiceAudioContext();await c.resume();
- const buffers=await Promise.all(list.map(x=>voiceDecode(x.src??x.r.audio.src,c)));
+ const buffers=await Promise.all(list.map(x=>decodeBalanced(x,c)));
  if(!current())return;
  const elapsed=typeof offset==='function'?offset():offset,now=c.currentTime;
  list.forEach(({at},i)=>{
@@ -2327,7 +2381,7 @@ function seRender(){
   const audition=btn('▶ 試聴',()=>{
    const s=seCatalog.get(select.value);if(!s)return;
    stopBoardVoices();const token=boardEpoch;
-   playVoiceList([{src:s.src,at:0}],boardNodes,()=>token===boardEpoch).catch(()=>voiceSay('効果音を試聴できませんでした'));
+   playVoiceList([{src:s.src,at:0,se:true}],boardNodes,()=>token===boardEpoch).catch(()=>voiceSay('効果音を試聴できませんでした'));
   });
   audition.setAttribute('aria-label',label+'の効果音を試聴');
   audition.disabled=!select.value;
