@@ -326,6 +326,7 @@ function drawLayers(){
  }));
 }
 function sync(){
+ bgmRefresh();
  if(!find())selected=null;$('#title').value=doc.title;$('#panel-title').textContent='コマ '+String(doc.active+1).padStart(2,'0');
  $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;
  ensureMaterialHomes();panelStrip();
@@ -420,6 +421,7 @@ function validate(d){
  for(const [id,a] of Object.entries(d.assets))if(!assetOK(a)||a.id!==id||!/^[\w-]{1,65}$/.test(id)||['__proto__','constructor','prototype'].includes(id))throw Error('素材形式が不正です');
  for(const p of d.panels){if(p.camera!==undefined&&!Object.hasOwn(CAM,p.camera))throw Error('カメラ設定が不正です');if(p.seconds!==undefined&&(!Number.isFinite(p.seconds)||p.seconds<1||p.seconds>30))throw Error('コマの尺が不正です');if(!Array.isArray(p.layers)||p.layers.length>180)throw Error('レイヤー数が上限を超えました');let ids=new Set();for(const l of p.layers)okayLayer(l,d.assets,ids)}
  if(d.turnMode!==undefined&&!Object.hasOwn(turnModes,d.turnMode))throw Error('コマ切替の設定が不正です');
+ if(d.bgm!==undefined)checkBgm(d.bgm);
  return voiceCheckDocument(d);
 }
 function download(name,value){const u=URL.createObjectURL(value);let a=mk('a');a.href=u;a.download=name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
@@ -624,7 +626,7 @@ function refreshMotionUI(){
  $('#exit-preview').hidden=!preview;setPlayerButton('#play-all',sequence&&playing?'stop':'series',sequence&&playing?'通し再生を停止':'通し再生');
 }
 function motionReset(withDraw=true){
- stopEditorVoices();cancelAnimationFrame(raf);playing=false;preview=false;previewT=0;sequence=false;sequencePlan=null;
+ stopBgmPreview();stopEditorVoices();cancelAnimationFrame(raf);playing=false;preview=false;previewT=0;sequence=false;sequencePlan=null;
  if(withDraw){refreshMotionUI();draw()}
 }
 function tick(now){
@@ -644,7 +646,7 @@ function tick(now){
   previewT=Math.min(duration(),(now-startAt)/1000);draw();refreshMotionUI();
   if(previewT<duration()){raf=requestAnimationFrame(tick);return}
  }
- stopEditorVoices();playing=false;sequence=false;sequencePlan=null;refreshMotionUI();
+ stopBgmPreview();stopEditorVoices();playing=false;sequence=false;sequencePlan=null;refreshMotionUI();
 }
 function motionSetup(){
  $('#clip-duration').oninput=e=>$('#duration-value').value=Number(e.target.value).toFixed(1)+' 秒';
@@ -655,9 +657,18 @@ function motionSetup(){
   if(previewT>=duration())previewT=0;preview=true;playing=true;startAt=performance.now()-previewT*1000;refreshMotionUI();playEditorVoices(page(),previewT);raf=requestAnimationFrame(tick);
  };
  $('#clip-time').oninput=e=>{const t=Number(e.target.value);motionReset(false);preview=true;previewT=Math.min(t,duration());draw();refreshMotionUI()};
- $('#play-all').onclick=()=>{
+ $('#play-all').onclick=async()=>{
   if(sequence&&playing){motionReset();return}
-  motionReset(false);sequencePlan=sequenceSteps(doc.panels,turnMode());sequence=true;preview=true;playing=true;doc.active=0;selected=null;startAt=performance.now();sync();playSequenceStep();raf=requestAnimationFrame(tick);
+  motionReset(false);
+  if(doc.bgm?.volume){
+   const stamp=bgmSession,button=$('#play-all');
+   button.disabled=true;
+   try{await voiceAudioContext().resume();await decodeBgm(doc.bgm)}
+   catch(e){if(stamp===bgmSession)status(e.message||'BGMを再生できませんでした')}
+   finally{button.disabled=false}
+   if(stamp!==bgmSession||recording)return;
+  }
+  sequencePlan=sequenceSteps(doc.panels,turnMode());sequence=true;preview=true;playing=true;doc.active=0;selected=null;startAt=performance.now();sync();playSequenceStep();playSequenceBgm(sequencePlan,startAt);raf=requestAnimationFrame(tick);
  };
  $('#exit-preview').onclick=()=>motionReset();
  $('#turn-mode').onchange=e=>{const mode=e.target.value;motionReset(false);change(()=>doc.turnMode=mode)};
@@ -673,7 +684,7 @@ const toMovieFrames=secs=>Math.max(1,Math.ceil(secs*movieFps-1e-7));
 function sequenceSteps(panels,mode){
  return panels.map((p,i)=>{
   const next=mode!=='cut'?panels[i+1]:null,voices=voiceSchedule(p).list;
-  const last=voices.at(-1), clips=voices.map(({r,at})=>({src:r.audio.src,at}));
+  const last=voices.at(-1), clips=voices.map(({r,at})=>({src:r.audio.src,at,duration:r.audio.seconds}));
   // If the shot has a reaction, finish it before turning even after the dialogue ends.
   const seconds=next&&last?Math.max(.65,last.at+last.r.audio.seconds+.08,kaReactionEnd(p)):duration(p);
   const hold=toMovieFrames(seconds),frames=hold+(next?turnLength:0);
@@ -751,9 +762,207 @@ function movieSettings(){
  if(webm){scopes.value='panel';sizes.value='square'}
  scopes.disabled=sizes.disabled=webm||Boolean(movieJob);
  const {panels,first,single,mode}=movieSelection(),steps=sequenceSteps(panels,mode),secs=steps.reduce((n,x)=>n+x.frames,0)/movieFps;
- const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0);
- $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':mode==='page'&&panels.length>1?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'');
+ const voices=panels.reduce((n,p)=>n+voiceSchedule(p).list.length,0),hasBgm=!single&&doc.bgm?.volume;
+ $('#movie-summary').textContent=(single?'コマ '+String(first).padStart(2,'0'):panels.length+' コマ')+' ／ '+secs.toFixed(1)+' 秒 ／ '+(voices?voices+' 件のセリフ音声':(hasBgm||mode==='page'&&panels.length>1)?'セリフ音声なし':'音声なし')+(panels.length>1?' ／ '+turnModes[mode]:'')+(hasBgm?' ／ BGMあり':'');
 }
+// BGM is part of the project. A reusable default stays in this browser only.
+const bgmLimit=12*1024*1024,bgmPattern=/^data:audio\/(?:mpeg|wav|mp4|ogg);base64,[A-Za-z0-9+/]+={0,2}$/;
+const bgmInitialDoc=doc;
+let bgmCache=null,bgmDefault=null,bgmStore=null,bgmBusy=false,bgmSession=0,bgmPreview=null,bgmAudition=null;
+function checkBgm(track){
+ if(!track||typeof track.name!=='string'||!track.name.trim()||track.name.length>120||typeof track.src!=='string'||
+    track.src.length>Math.ceil(bgmLimit/3)*4+32||!bgmPattern.test(track.src)||
+    !Number.isFinite(track.volume)||track.volume<0||track.volume>100)throw Error('BGMのデータ形式が不正です');
+ return track;
+}
+function readBgmBytes(src){
+ const chars=src.slice(src.indexOf(',')+1);
+ if(Uint8Array.fromBase64)return Uint8Array.fromBase64(chars).buffer;
+ const str=atob(chars),v=new Uint8Array(str.length);
+ for(let i=0;i<str.length;i++)v[i]=str.charCodeAt(i);
+ return v.buffer;
+}
+function decodeBgm(track){
+ if(bgmCache?.src===track.src)return bgmCache.ready;
+ const entry={src:track.src};bgmCache=entry;
+ const ctx=new OfflineAudioContext(2,1,movieRate);
+ entry.ready=ctx.decodeAudioData(readBgmBytes(track.src)).then(buffer=>{
+  if(buffer.duration<.1||buffer.duration>600||buffer.numberOfChannels>2)throw Error('0.1秒〜10分のモノラルまたはステレオ音源を選んでください');
+  return buffer;
+ },()=>{throw Error('BGMを読み込めません。このブラウザーで再生できるMP3、WAV、M4A、OGGを選んでください')}).catch(e=>{
+  if(bgmCache===entry)bgmCache=null;throw e;
+ });
+ return entry.ready;
+}
+function bgmDatabase(){
+ if(!bgmStore)bgmStore=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('koma-atelier-music',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('prefs');
+  req.onsuccess=()=>resolve(req.result);
+  req.onerror=()=>reject(Error('ブラウザーに既定曲を保存できません'));
+  req.onblocked=()=>reject(Error('別のタブを閉じてから設定してください'));
+ }).catch(e=>{bgmStore=null;throw e});
+ return bgmStore;
+}
+async function bgmPreference(write=false,value=null){
+ const db=await bgmDatabase();
+ return await new Promise((resolve,reject)=>{
+  const tx=db.transaction('prefs',write?'readwrite':'readonly'), prefs=tx.objectStore('prefs');
+  const req=write?(value?prefs.put(value,'track'):prefs.delete('track')):prefs.get('track');
+  tx.oncomplete=()=>resolve(write?value:(req.result??null));
+  tx.onabort=()=>reject(Error('このブラウザーでは既定曲を保存できません'));
+ });
+}
+function bgmStop(graph){
+ if(!graph)return;
+ try{graph.source.stop()}catch{}
+ graph.source.disconnect();graph.gain.disconnect();
+}
+function stopBgmPreview(){
+ bgmSession++;bgmStop(bgmPreview);bgmPreview=null;
+}
+function stopBgmAudition(){
+ bgmStop(bgmAudition);bgmAudition=null;
+ $('#bgm-audition').textContent='曲だけ試聴';
+}
+function bgmStatus(msg){$('#bgm-feedback').textContent=msg}
+function bgmRefresh(){
+ const track=doc.bgm;
+ $('#bgm-open').textContent=track?'BGM ●':'BGM';
+ $('#bgm-open').title=track?'BGM：'+track.name:'作品全体のBGMを設定';
+ $('#bgm-name').textContent=track?track.name:'曲が選ばれていません';
+ $('#bgm-choose').textContent=track?'曲を差し替え':'曲を選ぶ';
+ $('#bgm-volume').value=track?.volume??60;
+ $('#bgm-volume-value').value=(track?.volume??60)+'%';
+ for(const id of ['bgm-volume','bgm-remove','bgm-audition','bgm-save-default'])$('#'+id).disabled=!track||bgmBusy;
+ $('#bgm-choose').disabled=bgmBusy;
+ $('#bgm-use-default').hidden=!bgmDefault;
+ $('#bgm-clear-default').hidden=!bgmDefault;
+ $('#bgm-use-default').disabled=$('#bgm-clear-default').disabled=bgmBusy;
+ $('#bgm-default-name').textContent=bgmDefault?'このブラウザーの既定曲：'+bgmDefault.name:'';
+}
+function setBgm(track){
+ motionReset(false);stopBgmAudition();
+ change(()=>{if(track)doc.bgm={...track};else delete doc.bgm});
+ bgmRefresh();
+}
+async function defaultBgmSetup(){
+ try{
+  const stored=await bgmPreference();
+  if(stored)bgmDefault=checkBgm(stored);
+  if(bgmDefault&&doc===bgmInitialDoc&&!doc.bgm&&!undo.length&&!playing&&!recording&&!bgmBusy)doc.bgm={...bgmDefault};
+ }catch{}
+ bgmRefresh();
+}
+async function bgmTask(fn){
+ if(bgmBusy)return;
+ bgmBusy=true;bgmRefresh();
+ try{await fn()}catch(e){bgmStatus(e.message||'BGMを設定できませんでした')}
+ finally{bgmBusy=false;bgmRefresh()}
+}
+function bgmSetup(){
+ const dlg=$('#bgm-dialog');
+ $('#bgm-open').onclick=()=>{motionReset();bgmStatus('');bgmRefresh();dlg.showModal()};
+ dlg.addEventListener('close',stopBgmAudition);
+ $('#bgm-close').onclick=()=>dlg.close();
+ $('#bgm-choose').onclick=()=>$('#bgm-file').click();
+ $('#bgm-file').onchange=e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const current=doc;
+  bgmTask(async()=>{
+   if(f.size>bgmLimit)throw Error('BGMは12MBまでです');
+   const header=new Uint8Array(await f.slice(0,16).arrayBuffer());
+   const ascii=(i,n)=>String.fromCharCode(...header.slice(i,i+n));
+   const mime=ascii(0,4)==='RIFF'&&ascii(8,4)==='WAVE'?'wav':ascii(4,4)==='ftyp'?'mp4':
+    ascii(0,4)==='OggS'?'ogg':(ascii(0,3)==='ID3'||header[0]===255&&(header[1]&224)===224)?'mpeg':null;
+   if(!mime)throw Error('MP3、WAV、M4A、OGGの音源を選んでください');
+   const src=(await readURL(f)).replace(/^data:[^,]*,/,'data:audio/'+mime+';base64,');
+   const track=checkBgm({name:f.name.slice(0,120),src,volume:doc.bgm?.volume??60});
+   await decodeBgm(track);
+   if(doc!==current)return;
+   setBgm(track);bgmStatus('BGMを設定しました');
+  });
+ };
+ $('#bgm-remove').onclick=()=>{setBgm(null);bgmStatus('この作品のBGMを外しました')};
+ $('#bgm-volume').oninput=e=>{
+  const value=Number(e.target.value);$('#bgm-volume-value').value=value+'%';
+  if(bgmAudition){const param=bgmAudition.gain.gain,now=bgmAudition.gain.context.currentTime;param.cancelScheduledValues(now);param.setValueAtTime(value/100,now)}
+ };
+ $('#bgm-volume').onchange=e=>{
+  const v=Number(e.target.value);if(doc.bgm&&v!==doc.bgm.volume)change(()=>doc.bgm.volume=v);
+ };
+ $('#bgm-audition').onclick=()=>{
+  if(bgmAudition){stopBgmAudition();return}
+  bgmTask(async()=>{
+   const track=doc.bgm;if(!track)return;
+   const c=voiceAudioContext();await c.resume();const buffer=await decodeBgm(track);
+   if(!dlg.open||doc.bgm!==track)return;
+   const graph=startBgm(c,c.destination,buffer,[{t:0,value:track.volume/100}],0,c.currentTime,Math.min(12,buffer.duration));
+   bgmAudition=graph;
+   graph.source.onended=()=>{if(bgmAudition===graph)stopBgmAudition()};
+   $('#bgm-audition').textContent='試聴を止める';
+  });
+ };
+ $('#bgm-save-default').onclick=()=>bgmTask(async()=>{
+  if(!doc.bgm)return;
+  bgmDefault=await bgmPreference(true,{...doc.bgm});bgmStatus('このブラウザーの既定曲にしました');
+ });
+ $('#bgm-use-default').onclick=()=>{if(bgmDefault){setBgm(bgmDefault);bgmStatus('既定曲を使いました')}};
+ $('#bgm-clear-default').onclick=()=>bgmTask(async()=>{
+  await bgmPreference(true,null);bgmDefault=null;bgmStatus('既定曲の登録だけを解除しました');
+ });
+ defaultBgmSetup();
+}
+// Continuous time in seconds, shared by playback and every encoding chunk.
+// Duck slightly before speech and paper; merge touching windows to avoid pumping.
+function bgmEnvelope(steps,volume){
+ const windows=[];let cursor=0;
+ for(const {clips,frames} of steps){
+  for(const clip of clips){
+   const at=cursor+clip.at, length=clip.duration??(clip.src===turnSound?turnLength/movieFps:0);
+   if(length<=0)continue;
+   const win={start:Math.max(0,at-.055),low:at,until:at+length,end:at+length+.105,factor:clip.src===turnSound?.48:.28};
+   const prev=windows.at(-1);
+   if(prev&&win.start<=prev.end){prev.until=Math.max(prev.until,win.until);prev.end=Math.max(prev.end,win.end);prev.factor=Math.min(prev.factor,win.factor)}
+   else windows.push(win);
+  }
+  cursor+=frames/movieFps;
+ }
+ const base=volume/100, points=[{t:0,value:base}];
+ for(const w of windows){
+  points.push({t:w.start,value:base},{t:w.low,value:base*w.factor},{t:w.until,value:base*w.factor},{t:w.end,value:base});
+ }
+ return points;
+}
+function bgmLevel(points,t){
+ for(let i=1;i<points.length;i++)if(points[i].t>t){
+  const a=points[i-1],b=points[i];return a.value+(b.value-a.value)*(t-a.t)/(b.t-a.t);
+ }
+ return points.at(-1).value;
+}
+function startBgm(context,destination,buffer,points,offset,at,length){
+ const source=context.createBufferSource(),gain=context.createGain();
+ source.buffer=buffer;source.loop=true;source.connect(gain);gain.connect(destination);
+ const end=offset+length;
+ gain.gain.setValueAtTime(bgmLevel(points,offset),at);
+ for(const {t,value} of points)if(t>offset&&t<end)gain.gain.linearRampToValueAtTime(value,at+t-offset);
+ gain.gain.linearRampToValueAtTime(bgmLevel(points,end),at+length);
+ source.start(at,offset%buffer.duration,length);
+ return {source,gain};
+}
+async function playSequenceBgm(steps,anchor){
+ const track=doc.bgm;if(!track||!track.volume)return;
+ const token=bgmSession;
+ try{
+  const context=voiceAudioContext();await context.resume();
+  const buffer=await decodeBgm(track);
+  if(token!==bgmSession||!sequence||!playing)return;
+  const offset=Math.max(0,(performance.now()-anchor)/1000);
+  const remaining=steps.reduce((sum,step)=>sum+step.frames,0)/movieFps-offset;
+  if(remaining>0)bgmPreview=startBgm(context,context.destination,buffer,bgmEnvelope(steps,track.volume),offset,context.currentTime,remaining);
+ }catch(e){if(token===bgmSession)status(e.message||'BGMを再生できませんでした')}
+}
+
 function movieSetup(){
  const dialog=$('#movie-dialog');
  $('#export-motion').onclick=()=>{
@@ -777,9 +986,10 @@ function movieSetup(){
   exportMp4(options);
  };
 }
-async function movieMix(clips,frames){
+async function movieMix(clips,frames,music=null,offset=0){
  const length=frames*(movieRate/movieFps), c=new OfflineAudioContext(2,length,movieRate);
- if(!clips.length)return c.createBuffer(2,length,movieRate);
+ if(!music&&!clips.length)return c.createBuffer(2,length,movieRate);
+ if(music)startBgm(c,c.destination,music.buffer,music.points,offset,0,frames/movieFps);
  for(const {src,at} of clips){
   const buffer=await voiceDecode(src,c), node=c.createBufferSource();
   node.buffer=buffer;node.connect(c.destination);node.start(at);
@@ -796,7 +1006,8 @@ async function exportMp4(options){
  const contextDoc=doc, name=doc.title, job=movieJob={cancelled:false};
  const check=()=>{if(job.cancelled||doc!==contextDoc)throw Error('書き出しを中止しました')};
  const filename=name+(options.single?'_'+String(options.first).padStart(2,'0'):'')+'.mp4';
- const hasAudio=steps.some(step=>step.clips.length);
+ const track=!options.single&&doc.bgm?.volume?doc.bgm:null;
+ const hasAudio=Boolean(track)||steps.some(step=>step.clips.length);
  recording=true;start.disabled=format.disabled=true;close.textContent='中止';movieSettings();
  progress.hidden=false;progress.value=0;feedback.textContent='書き出しを準備しています…';
  let output;
@@ -815,6 +1026,7 @@ async function exportMp4(options){
    if(!await B.canEncodeAudio('aac',audioConfig))throw Error('この環境ではMP4の音声を作成できません。WebMをお試しください。');
   }
   check();
+  const music=track?{buffer:await decodeBgm(track),points:bgmEnvelope(steps,track.volume)}:null;check();
   const target=new B.BufferTarget();
   output=new B.Output({format:new B.Mp4OutputFormat({fastStart:'in-memory'}),target});
   const v=new B.CanvasSource(targetCanvas,{codec:'avc',bitrate:movieBitrate,latencyMode:'quality'});
@@ -827,7 +1039,7 @@ async function exportMp4(options){
    check();
    feedback.textContent='コマ '+(i+options.first)+' を処理中（'+(i+1)+' / '+steps.length+'）';
    await preparePanel(step.p);await preparePanel(step.next);
-   const mixed=audio?await movieMix(step.clips,step.frames):null;check();
+   const mixed=audio?await movieMix(step.clips,step.frames,music,tick/movieFps):null;check();
    for(let f=0;f<step.frames;f++,tick++){
     check();
     drawTurn(g,step,f);
@@ -1460,4 +1672,4 @@ function aiVoiceSetup(){
  };
 }
 
-validate(doc);motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();sync();
+validate(doc);motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();

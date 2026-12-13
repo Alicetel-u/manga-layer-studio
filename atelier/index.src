@@ -19,7 +19,7 @@
 <div class="motionbar player" aria-label="プレビューの再生">
  <div class="player-top"><div class="player-buttons"><button id="play-motion" class="main">▶ このコマを再生</button><button id="play-all" class="series-play">▶ 通し再生</button><select id="turn-mode" aria-label="コマの切り替え"><option value="page">ページめくり＋SE</option><option value="silent">ページめくり（音なし）</option><option value="cut">カット</option></select><button id="exit-preview" hidden>編集に戻る</button></div><span id="motion-clock" aria-label="再生時間"></span></div>
  <input type="range" id="clip-time" min="0" max="3" value="0" step=".02" aria-label="再生位置">
- <div class="player-settings"><button type="button" id="camera-open" aria-haspopup="dialog">
+ <div class="player-settings"><button type="button" id="bgm-open" aria-haspopup="dialog">BGM</button><button type="button" id="camera-open" aria-haspopup="dialog">
   <span class="camera-emblem" aria-hidden="true"></span>
   <strong class="camera-entry-title">カメラワーク</strong>
   <span class="camera-entry-state"><span id="camera-preset-icon" aria-hidden="true"></span><span id="camera-summary"></span></span>
@@ -94,6 +94,19 @@
   </section>
  </div>
  <div class="voice-footer"><span id="voice-feedback" role="status"></span><span id="voice-progress"></span><button type="button" id="voice-generate" class="main" hidden>確定した声をまとめて作る</button></div>
+</dialog>
+<dialog id="bgm-dialog" aria-labelledby="bgm-title">
+ <h2 id="bgm-title">BGM</h2>
+ <section class="bgm-track">
+  <div class="bgm-track-title"><strong id="bgm-name"></strong><button type="button" id="bgm-choose">曲を選ぶ</button></div>
+  <label class="slider-field"><span class="slider-caption">音量 <output id="bgm-volume-value">60%</output></span><input id="bgm-volume" type="range" min="0" max="100" value="60"></label>
+  <div class="bgm-utilities"><button type="button" id="bgm-audition">曲だけ試聴</button><button type="button" id="bgm-remove">曲を外す</button></div>
+ </section>
+ <p class="muted">通し再生・全コマのMP4に入ります。セリフとめくり音の間は、自動で音量を下げます。</p>
+ <div class="bgm-default"><span id="bgm-default-name" class="muted"></span><div class="bgm-utilities"><button type="button" id="bgm-save-default">既定曲にする</button><button type="button" id="bgm-use-default" hidden>既定曲を使う</button><button type="button" id="bgm-clear-default" hidden>登録解除</button></div></div>
+ <p id="bgm-feedback" role="status"></p>
+ <div class="dialog-actions"><button type="button" class="main" id="bgm-close">閉じる</button></div>
+ <input type="file" id="bgm-file" accept=".mp3,.wav,.m4a,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/ogg" hidden>
 </dialog>
 <dialog id="movie-dialog" aria-labelledby="movie-title">
  <h2 id="movie-title">動画を書き出す</h2>

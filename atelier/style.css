@@ -291,3 +291,14 @@ textarea{overscroll-behavior:contain}
 .movie-notices,.movie-notices a{color:var(--sub);font-size:11px}
 .movie-notices{margin-top:12px}
 #turn-mode{min-width:0;max-width:100%;font-size:12px;padding:5px 8px;border-radius:8px;color:var(--txt);background:var(--card);border:1px solid var(--line)}
+
+#bgm-open{min-height:35px;padding:6px 13px;border-radius:9px;font-weight:700}
+#bgm-dialog{width:min(472px,calc(100% - 24px));padding:20px;border-radius:16px;color:var(--txt);background:#202126}
+#bgm-dialog h2{font-size:20px;margin:0 0 12px}
+.bgm-track{display:grid;gap:12px;padding:13px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.bgm-track-title,.bgm-utilities{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bgm-track-title{justify-content:space-between}
+#bgm-name{min-width:0;overflow-wrap:anywhere}
+.bgm-default{border-top:1px solid var(--line);padding-top:10px}
+#bgm-default-name:not(:empty){display:block;margin-bottom:7px;overflow-wrap:anywhere}
+#bgm-feedback:empty{display:none}
