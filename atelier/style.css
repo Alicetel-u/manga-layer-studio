@@ -380,3 +380,14 @@ textarea{overscroll-behavior:contain}
 .movie-voice-state{color:#ffdaad;font-size:11px;max-width:150px;overflow-wrap:anywhere}
 .movie-voice-preview{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-size:11px}
 .movie-voice-arrow{color:#f4c88f}
+
+#autosave-resume{display:flex;align-items:center;justify-content:space-between;gap:9px 14px;padding:9px 16px;background:#29243a;border-bottom:1px solid #52466b;color:#f4eeff;flex-wrap:wrap}
+#autosave-resume[hidden]{display:none}
+#autosave-resume>div{min-width:0}
+#autosave-resume p{margin:3px 0 0;color:var(--sub);font-size:12px;overflow-wrap:anywhere}
+.autosave-resume-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.doc-title-line{display:grid;gap:3px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#autosave-state{font-size:10px;color:var(--sub);line-height:1.2;max-width:min(19vw,220px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:760px){#autosave-state{max-width:35vw}}
+#autosave-state[data-state=ok]{color:#a3dfc6}
+#autosave-state[data-state=warn]{color:#ffdb9e}

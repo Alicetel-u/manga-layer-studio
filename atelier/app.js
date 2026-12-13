@@ -9,10 +9,10 @@ try{sessionFavorites=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
 for(const v of Object.values(sessionFavorites))if(/^data:image\/(png|jpeg|webp);base64,/.test(v.src))doc.assets[v.id]=v;
 const canvas=$('#canvas'), ctx=canvas.getContext('2d'), images=new Map(), stamps=['ドォォン!!','めまい!!','睡眠!!','麻痺!!','ザシュッ!!','ゴゴゴ…'];
 const find=()=>layers().find(v=>v.id===selected), status=s=>$('#status').textContent=s;
-function snapshot(){undo.push(clone(doc));if(undo.length>36)undo.shift();redo=[]}
+function snapshot(track=true){undo.push(clone(doc));if(undo.length>36)undo.shift();redo=[];if(track)autosaveMark()}
 function change(fn,s){snapshot();fn();sync();if(s)status(s)}
-function back(){if(!undo.length)return;motionReset(false);redo.push(clone(doc));doc=undo.pop();sync();status('1つ戻しました')}
-function forward(){if(!redo.length)return;motionReset(false);undo.push(clone(doc));doc=redo.pop();sync();status('やり直しました')}
+function back(){if(!undo.length)return;motionReset(false);redo.push(clone(doc));doc=undo.pop();autosaveMark();sync();status('1つ戻しました')}
+function forward(){if(!redo.length)return;motionReset(false);undo.push(clone(doc));doc=redo.pop();autosaveMark();sync();status('やり直しました')}
 function getImage(a){if(!a)return;const k=a.src;if(!images.has(k)){const i=new Image();images.set(k,i);i.onload=()=>{draw();queueThumbs()};i.src=a.src}return images.get(k)}
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function defaultImage(a,x,y){
@@ -191,7 +191,7 @@ canvas.onpointermove=e=>{
  }else{l.x=clamp(Math.round(m.j+x-m.x),-360,1080);l.y=clamp(Math.round(m.k+y-m.y),-360,1080)}
  draw();
 };
-const endMove=()=>{if(moving){moving=null;sync()}};
+const endMove=()=>{if(moving){if(moving.saved)autosaveMark();moving=null;sync()}};
 canvas.onpointerup=endMove;canvas.onpointercancel=endMove;canvas.onlostpointercapture=endMove;
 canvas.ondragover=e=>{e.preventDefault();if(layerDrag&&layerDrag.panel===page().panelId){clearDrop();e.dataTransfer.dropEffect='move';canvas.classList.add('layer-receive')}};
 canvas.ondragleave=()=>canvas.classList.remove('layer-receive');
@@ -717,9 +717,17 @@ async function saveLayer(layer,positioned){
   status(positioned?'このレイヤーを720×720・元の配置で保存しました':'このレイヤーだけをPNGで保存しました');
  }catch(e){status(e.message||'レイヤーの保存に失敗しました')}
 }
-$('#save').onclick=()=>{download(doc.title+'.koma.json',new Blob([JSON.stringify(doc)],{type:'application/json'}));status('作品ファイルを保存しました')};
+$('#save').onclick=()=>{download(doc.title+'.koma.json',new Blob([JSON.stringify(doc)],{type:'application/json'}));autosaveManual=autosaveChanges;autosaveUnloadGuard();status('作品ファイルを保存しました')};
 $('#export').onclick=async()=>{const out=mk('canvas');out.width=out.height=720;await Promise.all(layers().filter(l=>l.kind==='image'&&l.visible).map(l=>getImage(doc.assets[l.asset])?.decode().catch(()=>{})));paint(out.getContext('2d'),false);out.toBlob(b=>{if(b)download(doc.title+'_'+String(doc.active+1).padStart(2,'0')+'.png',b);status('720×720 PNGを書き出しました')},'image/png')};
-$('#title').onchange=e=>{let v=e.target.value.trim()||'無題の漫画';change(()=>doc.title=v)};
+let titleEditing=false;
+$('#title').onfocus=()=>{titleEditing=false};
+$('#title').oninput=e=>{
+ const value=e.target.value.trim()||'無題の漫画';
+ if(value===doc.title)return;
+ if(!titleEditing){snapshot();titleEditing=true}
+ doc.title=value;autosaveMark();
+};
+$('#title').onchange=e=>{e.target.value=doc.title};
 $('#open').onclick=()=>$('#project-file').click();
 $('#project-file').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>80e6)throw Error('80MBを超える作品は開けません');const d=validate(JSON.parse(await f.text()));change(()=>{motionReset(false);doc=d;selected=null},'作品を開きました')}catch(e){status(e.message)}};
 $('#add-image').onclick=()=>$('#image-file').click();$('#image-file').onchange=e=>{importFiles(Array.from(e.target.files));e.target.value=''};
@@ -1728,7 +1736,7 @@ function makeVoiceEditor(r,index,n){
  }
  let inputStarted=false;
  area.onfocus=()=>{inputStarted=false};
- area.oninput=()=>{if(!inputStarted){voiceCheckpoint(()=>{});inputStarted=true}r.text=area.value;r.reviewText=false;r.confirmed=false;r.audio=undefined;refresh()};
+ area.oninput=()=>{if(!inputStarted){voiceCheckpoint(()=>{});inputStarted=true}r.text=area.value;r.reviewText=false;r.confirmed=false;r.audio=undefined;autosaveMark();refresh()};
  choice.onchange=()=>{voiceCheckpoint(()=>{r.speaker=choice.value;r.reviewSpeaker=!rowVoice(r);r.confirmed=false;r.audio=undefined});refresh()};
  refresh();return card;
 }
@@ -1818,10 +1826,13 @@ function voiceReviewRow({r,i,j}){
   approve.hidden=!voiceReviewWritable(r)||!r.reviewText||!voiceReviewTextOK(r);
   approve.disabled=voiceBusy;
  }
- field.onchange=()=>{
+ let edited=false;
+ field.onfocus=()=>{edited=false};
+ field.oninput=()=>{
   if(voiceBusy||!voiceReviewWritable(r)||field.value===r.text)return;
-  voiceCheckpoint(()=>{r.text=field.value;r.audio=undefined;r.reviewText=!voiceReviewTextOK(r)});
-  update();voiceReviewStats();
+  if(!edited){voiceCheckpoint(()=>{});edited=true}
+  r.text=field.value;r.audio=undefined;r.reviewText=!voiceReviewTextOK(r);
+  autosaveMark();update();voiceReviewStats();
  };
  speaker.onchange=()=>{
   const value=speaker.value;
@@ -2319,4 +2330,141 @@ function aiVoiceSetup(){
  };
 }
 
-validate(doc);setupPanelImport();setupSplitImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();
+// Browser-local recovery only. Never touches user-selected files or uploads data.
+const autosaveStore='draft';
+const autosaveDelay=720;
+let autosaveDb=null,autosavePending=null,autosaveKnown=null,autosaveTimer=0;
+let autosaveReady=false,autosaveWriting=false,autosaveRestoring=false,autosaveBlocked=false;
+let autosaveChanges=0,autosaveCommitted=0,autosaveManual=0;
+function autosaveBeforeUnload(event){
+ if(autosaveChanges>Math.max(autosaveCommitted,autosaveManual)){event.preventDefault();event.returnValue=''}
+}
+function autosaveUnloadGuard(){
+ if(autosaveChanges>Math.max(autosaveCommitted,autosaveManual))window.addEventListener('beforeunload',autosaveBeforeUnload);
+ else window.removeEventListener('beforeunload',autosaveBeforeUnload);
+}
+function autosaveLabel(message,tone='idle'){
+ const el=$('#autosave-state');
+ if(el.textContent!==message)el.textContent=message;
+ el.dataset.state=tone;el.title=message;
+}
+function autosaveDate(time){
+ return new Intl.DateTimeFormat('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(time);
+}
+function autosaveMetaOK(x){
+ return x&&x.version===1&&typeof x.rev==='string'&&typeof x.title==='string'&&x.title.length<=70&&
+  Number.isInteger(x.panels)&&x.panels>0&&x.panels<=60&&Number.isFinite(x.time)&&x.time>0&&x.time<=8.64e15;
+}
+function autosaveBanner(){
+ const box=$('#autosave-resume');
+ box.hidden=!autosavePending;
+ if(autosavePending)$('#autosave-resume-detail').textContent=
+  (autosavePending.title||'無題の漫画')+' ／ '+autosavePending.panels+'コマ ／ '+autosaveDate(autosavePending.time)+' 保存';
+}
+function autosaveError(message){
+ clearTimeout(autosaveTimer);autosaveBlocked=true;
+ autosaveLabel(message||'自動保存できません。「保存」で作品を保存してください。','warn');
+}
+function autosaveMark(){
+ autosaveChanges++;autosaveUnloadGuard();
+ if(autosaveBlocked||autosavePending)return;
+ autosaveLabel('自動保存待ち');
+ clearTimeout(autosaveTimer);
+ autosaveTimer=setTimeout(autosaveFlush,autosaveDelay);
+}
+function autosaveRead(withProject=false){
+ return new Promise((resolve,reject)=>{
+  const tx=autosaveDb.transaction(autosaveStore,'readonly'),store=tx.objectStore(autosaveStore);
+  const meta=store.get('head'),project=withProject?store.get('project'):null;
+  tx.oncomplete=()=>resolve({meta:meta.result??null,project:project?.result});
+  tx.onabort=()=>reject(tx.error||Error('自動保存を読み込めません'));
+ });
+}
+function autosaveFlush(){
+ clearTimeout(autosaveTimer);
+ if(!autosaveReady||!autosaveDb||autosavePending||autosaveBlocked||autosaveWriting||autosaveRestoring||autosaveChanges===autosaveCommitted)return;
+ const n=autosaveChanges;
+ let tx;
+ try{
+  try{tx=autosaveDb.transaction(autosaveStore,'readwrite',{durability:'strict'})}
+  catch{tx=autosaveDb.transaction(autosaveStore,'readwrite')}
+ }catch{autosaveError();return}
+ const store=tx.objectStore(autosaveStore),check=store.get('head'),expected=autosaveKnown?.rev??null;
+ let created=null,conflict=false;
+ autosaveWriting=true;autosaveLabel('自動保存中…');
+ check.onsuccess=()=>{
+  if((check.result?.rev??null)!==expected){conflict=true;return}
+  try{
+   // Use current data when the transaction obtains its lock. A newer edit stays dirty
+   // until the next confirmed write, even if it was already included here.
+   created={version:1,rev:uid(),title:doc.title,panels:doc.panels.length,time:Date.now()};
+   store.put(doc,'project');store.put(created,'head');
+  }catch{tx.abort()}
+ };
+ tx.oncomplete=()=>{
+  autosaveWriting=false;
+  if(conflict){autosaveError('別のタブで自動保存されました。この作業は「保存」で残してください。');return}
+  if(!created){autosaveError();return}
+  autosaveKnown=created;autosaveCommitted=n;autosaveUnloadGuard();
+  if(autosaveChanges!==n){
+   autosaveLabel('自動保存待ち');clearTimeout(autosaveTimer);
+   if(document.visibilityState==='hidden')autosaveFlush();
+   else autosaveTimer=setTimeout(autosaveFlush,autosaveDelay);
+  }else autosaveLabel('自動保存済み '+autosaveDate(created.time),'ok');
+ };
+ tx.onabort=()=>{autosaveWriting=false;autosaveError()};
+}
+function autosaveDecision(){
+ autosavePending=null;autosaveBanner();
+ if(autosaveChanges!==autosaveCommitted){autosaveLabel('自動保存待ち');autosaveFlush()}
+ else autosaveLabel('編集すると自動保存');
+}
+async function autosaveRestore(){
+ if(!autosavePending||autosaveRestoring||!autosaveDb)return;
+ const expected=autosavePending.rev;
+ autosaveRestoring=true;$('#autosave-restore').disabled=$('#autosave-later').disabled=true;
+ try{
+  const {meta,project}=await autosaveRead(true);
+  if(!autosaveMetaOK(meta)||!project)throw Error('前回の自動保存を開けません。作品ファイルを開いてください。');
+  if(meta.rev!==expected){
+   autosavePending=meta;autosaveKnown=meta;autosaveBanner();
+   status('別のタブで保存が更新されました。再開する作品をもう一度確認してください。');
+   return;
+  }
+  const restored=validate(project);
+  if(recording||voiceBusy||importingPanels||importingMaterials||splitBusy)throw Error('処理が終わってから前回の作業を再開してください。');
+  motionReset(false);snapshot(false);doc=restored;selected=null;
+  autosaveKnown=meta;autosavePending=null;autosaveCommitted=autosaveChanges;autosaveUnloadGuard();
+  autosaveBanner();sync();
+  autosaveLabel('自動保存済み '+autosaveDate(meta.time),'ok');
+  status('前回の作業を再開しました');
+ }catch(e){status(e.message||'前回の自動保存を開けませんでした')}
+ finally{autosaveRestoring=false;$('#autosave-restore').disabled=$('#autosave-later').disabled=false}
+}
+function setupAutosave(){
+ $('#autosave-restore').onclick=autosaveRestore;
+ $('#autosave-later').onclick=autosaveDecision;
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')autosaveFlush()});
+ window.addEventListener('pagehide',autosaveFlush);
+ try{
+  const req=indexedDB.open('koma-atelier-autosave',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore(autosaveStore);
+  req.onerror=()=>autosaveError();
+  req.onblocked=()=>autosaveError('別のタブを閉じて開き直すと、自動保存を確認できます。');
+  req.onsuccess=async()=>{
+   if(autosaveBlocked){req.result.close();return}
+   autosaveDb=req.result;
+   autosaveDb.onversionchange=()=>{autosaveDb.close();autosaveError()};
+   try{
+    const {meta}=await autosaveRead();
+    autosaveKnown=meta;autosaveReady=true;
+    if(autosaveMetaOK(meta)){
+     autosavePending=meta;autosaveBanner();autosaveLabel('前回の自動保存あり');
+    }else if(autosaveChanges!==autosaveCommitted)autosaveFlush();
+    else autosaveLabel('編集すると自動保存');
+   }catch{autosaveError()}
+  };
+ }catch{autosaveError()}
+}
+
+validate(doc);setupPanelImport();setupSplitImport();motionSetup();cameraSetup();voiceSetup();aiVoiceSetup();bgmSetup();sync();setupAutosave();
